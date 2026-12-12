@@ -6,109 +6,238 @@
   <title>My record | SMART Patient App</title>
   <script src="https://cdn.jsdelivr.net/npm/fhirclient@3.0.1/bundle/fhir-client.js"></script>
   <style>
-    body { font-family: system-ui, sans-serif; margin: 2rem; max-width: 40rem; line-height: 1.4; }
-    dt { margin-top: 0.8rem; font-weight: 600; }
-    dd { margin: 0.15rem 0 0; }
-    .error { color: #8a1f1f; }
+    body { margin: 0; background: #f3f7f8; color: #16334a; font: 1rem/1.55 system-ui, sans-serif; }
+    main { max-width: 46rem; margin: 5vh auto; padding: 0 1rem; overflow-wrap: anywhere; }
+    header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+    h1 { font-size: clamp(1.65rem, 5vw, 2.2rem); letter-spacing: -.035em; }
+    h2 { font-size: 1.35rem; margin: 2rem 0 .75rem; }
+    a { color: #006961; text-underline-offset: .2em; display: inline-block; padding: .65rem 0; }
+    dl, #signed-out { background: white; border: 1px solid #d4e0e4; border-radius: 1rem; margin: 0; }
+    #identity, #signed-out { padding: 1.25rem; border-top: .3rem solid #087970; }
+    #identity { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: 1rem; }
+    #identity div:first-child { grid-column: 1 / -1; }
+    #identity dt, time { color: #506575; font-size: .95rem; }
+    dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+    #name { font-size: 1.45rem; }
+    #gender { text-transform: capitalize; }
+    #results div { display: grid; grid-template-columns: 1fr 1fr; align-items: center; padding: 1.1rem 1.25rem; gap: .5rem; }
+    #results div + div { border-top: 1px solid #dce6ea; }
+    #results dd { text-align: right; font-size: 1.1rem; }
+    time { display: block; font-weight: 400; }
+    @media (max-width: 26rem) {
+      #results div { grid-template-columns: 1fr; gap: .15rem; }
+      #results dd { text-align: left; }
+    }
   </style>
 </head>
 <body>
   <main>
-    <h1>My record</h1>
-
-    <section id="signed-out">
+    <header>
+      <h1>My health record</h1>
+      <a href="./" id="sign-out" hidden>Sign out</a>
+    </header>
+    <p id="status" role="status">Loading your record…</p>
+    <section id="signed-out" hidden>
       <p>Sign in as the patient to see your record from the SMART sandbox.</p>
-      <ul>
-        <li><a href="./launch.html">Sign in</a></li>
-        <li><a href="./health.html">Health check</a></li>
-      </ul>
+      <a href="./launch.html">Sign in</a> · <a href="./health.html">Health check</a>
     </section>
-
     <section id="record" hidden>
-      <dl>
-        <dt>Name</dt>
-        <dd id="name"></dd>
-        <dt>Gender</dt>
-        <dd id="gender"></dd>
-        <dt>Birth date</dt>
-        <dd id="birth-date"></dd>
-        <dt>Age</dt>
-        <dd id="age"></dd>
+      <dl id="identity">
+        <div><dt>Name</dt><dd id="name"></dd></div>
+        <div><dt>Gender</dt><dd id="gender"></dd></div>
+        <div><dt>Birth date</dt><dd id="birth-date"></dd></div>
+        <div><dt>Age</dt><dd id="age"></dd></div>
       </dl>
-      <p><a href="./" id="sign-out">Sign out</a></p>
+      <h2>Recent results</h2>
+      <p id="message" role="status">Loading results…</p>
+      <dl id="results" hidden>
+        <div><dt>Height</dt><dd id="height"></dd></div>
+        <div><dt>Blood pressure</dt><dd id="pressure"></dd></div>
+        <div><dt>HDL</dt><dd id="hdl"></dd></div>
+        <div><dt>LDL</dt><dd id="ldl"></dd></div>
+      </dl>
     </section>
-
-    <p id="error" class="error" hidden></p>
   </main>
   <script>
-    var params = new URLSearchParams(location.search);
-    var cameBackFromAuth = params.has("code") || params.has("error") || params.has("state");
+    const missing = "Not recorded";
+    const codes = {
+      height: "8302-2", pressure: "85354-9", systolic: "8480-6",
+      diastolic: "8462-4", hdl: "2085-9", ldl: "13457-7"
+    };
+    const statusText = document.getElementById("status");
+    const message = document.getElementById("message");
+    const signOut = document.getElementById("sign-out");
 
-    // ready() finishes the redirect: it trades the code for a token and
-    // restores that session on later visits. It rejects when nobody is signed in.
-    FHIR.oauth2.ready()
-      .then(function (client) {
-        return client.patient.read();
-      })
-      .then(showPatient)
-      .catch(function (error) {
-        if (cameBackFromAuth) {
-          showError(error);
-        }
-      });
-
-    document.getElementById("sign-out").addEventListener("click", function (event) {
+    // Clear the local SMART session so the sign-in links return.
+    signOut.addEventListener("click", function (event) {
       event.preventDefault();
       sessionStorage.clear();
-      location.href = "./";
+      location.replace("./");
     });
 
+    // Restore SMART sign-in and read Patient first so identity survives a results error.
+    async function loadRecord() {
+      let client;
+      try {
+        client = await FHIR.oauth2.ready();
+        signOut.hidden = false;
+        const patient = await client.patient.read();
+        if (!client.patient.id || patient.id !== client.patient.id) throw Error();
+        showPatient(patient);
+        statusText.hidden = true;
+      } catch {
+        const params = new URLSearchParams(location.search);
+        const returning = params.has("code") || params.has("error") || params.has("state");
+        statusText.textContent = client || returning || !window.FHIR
+          ? "We couldn’t load your record. Please sign in again." : "";
+        document.getElementById("signed-out").hidden = false;
+        return;
+      }
+
+      try {
+        await loadResults(client);
+      } catch {
+        message.textContent = "We couldn’t load your recent results. Please try again later.";
+      }
+    }
+
+    // Read Patient.name, gender and birthDate into the four identity fields.
     function showPatient(patient) {
-      document.getElementById("signed-out").hidden = true;
-      document.getElementById("record").hidden = false;
       document.getElementById("name").textContent = formatName(patient);
-      document.getElementById("gender").textContent = patient.gender || "Not recorded";
-      document.getElementById("birth-date").textContent = patient.birthDate || "Not recorded";
+      document.getElementById("gender").textContent = patient.gender || missing;
+      document.getElementById("birth-date").textContent = patient.birthDate || missing;
       document.getElementById("age").textContent = formatAge(patient.birthDate);
+      document.getElementById("record").hidden = false;
     }
 
-    function showError(error) {
-      var node = document.getElementById("error");
-      node.hidden = false;
-      node.textContent = error && error.message ? error.message : String(error);
-    }
-
-    // FHIR Patient.name is a list. Prefer the official name, then the first one.
-    // given and family are optional, so don't read them without checking.
+    // Prefer an official Patient.name, using text or whatever name parts exist.
     function formatName(patient) {
-      var names = Array.isArray(patient.name) ? patient.name : [];
-      var name = names.filter(function (item) { return item.use === "official"; })[0] || names[0];
-      if (!name) {
-        return "Name not recorded";
+      const names = Array.isArray(patient.name) ? patient.name : [];
+      let fallback = "";
+      for (const name of names) {
+        if (!name) continue;
+        const given = Array.isArray(name.given) ? name.given.join(" ") : "";
+        const label = name.text || (given + " " + (name.family || "")).trim();
+        if (label && name.use === "official") return label;
+        fallback ||= label;
       }
-      if (name.text) {
-        return name.text;
-      }
-      var given = Array.isArray(name.given) ? name.given.join(" ") : "";
-      var family = name.family || "";
-      return (given + " " + family).trim() || "Name not recorded";
+      return fallback || missing;
     }
 
+    // Show completed years only when Patient.birthDate includes a month and day.
     function formatAge(birthDate) {
-      if (!birthDate) {
-        return "Not recorded";
-      }
-      var parts = birthDate.split("-");
-      var year = Number(parts[0]);
-      var month = Number(parts[1] || 1) - 1;
-      var day = Number(parts[2] || 1);
-      var today = new Date();
-      var age = today.getFullYear() - year;
-      if (today.getMonth() < month || (today.getMonth() === month && today.getDate() < day)) {
-        age -= 1;
-      }
-      return age + " years";
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(birthDate)) return missing;
+      const today = new Date();
+      const birthday = new Date(birthDate + "T00:00:00");
+      if (isNaN(birthday) || birthday > today) return missing;
+      let age = today.getFullYear() - birthday.getFullYear();
+      birthday.setFullYear(today.getFullYear());
+      if (birthday > today) age--;
+      return age === 1 ? "1 year" : age + " years";
     }
+
+    // Match Observation or component code.coding against the requested LOINC code.
+    function matches(item, code) {
+      for (const coding of item?.code?.coding || []) {
+        if (coding.code === code && (!coding.system || coding.system === "http://loinc.org")) return true;
+      }
+      return false;
+    }
+
+    // Use the measurement date first, then the release date shown below the value.
+    function resultDate(item) {
+      return item?.effectiveDateTime || item?.issued || "";
+    }
+
+    // Compare dates as instants so the latest result wins even across time zones.
+    function timestamp(item) {
+      const time = Date.parse(resultDate(item));
+      return Number.isFinite(time) ? time : -Infinity;
+    }
+
+    // Request all matching Observation pages for the authorized patient and show four rows.
+    async function loadResults(client) {
+      const patient = client.patient.id;
+      const query = new URLSearchParams({ patient, code: Object.values(codes).join(",") });
+      const items = await client.request("Observation?" + query, { flat: true, pageLimit: 0 });
+      const latest = {};
+      for (const item of items) {
+        if (item.resourceType !== "Observation" || ["cancelled", "entered-in-error"].includes(item.status)) continue;
+        const subject = item.subject?.reference?.replace(/\/_history\/[^/]+$/, "");
+        if (!subject?.endsWith("/Patient/" + patient) && subject !== "Patient/" + patient) continue;
+        for (const [key, code] of Object.entries(codes)) {
+          if (matches(item, code) && (!latest[key] || timestamp(item) > timestamp(latest[key]))) {
+            latest[key] = item;
+          }
+        }
+      }
+      if (!Object.keys(latest).length) {
+        message.textContent = "This sandbox patient has no matching observations.";
+        return;
+      }
+      for (const key of ["height", "hdl", "ldl"]) {
+        const quantity = latest[key]?.valueQuantity;
+        showResult(key, quantityText(quantity), resultDate(latest[key]));
+      }
+      showPressure(latest);
+      message.hidden = true;
+      document.getElementById("results").hidden = false;
+    }
+
+    // Keep valueQuantity.value beside its unit, including zero and any comparison sign.
+    function quantityText(quantity) {
+      if (!Number.isFinite(quantity?.value)) return missing;
+      return ((quantity.comparator || "") + quantity.value + " " + (quantity.unit || quantity.code || "")).trim();
+    }
+
+    // Prefer panel components. Separate readings must share a time to form one pressure.
+    function showPressure(latest) {
+      const panel = latest.pressure;
+      let top = latest.systolic;
+      let bottom = latest.diastolic;
+      if (panel) {
+        top = bottom = null;
+        for (const part of panel.component || []) {
+          if (matches(part, codes.systolic)) top = part;
+          if (matches(part, codes.diastolic)) bottom = part;
+        }
+      }
+      // If the panel is incomplete, use a complete standalone pair when available.
+      let source = panel;
+      if (panel && (top?.valueQuantity?.value == null || bottom?.valueQuantity?.value == null)
+          && latest.systolic && latest.diastolic) {
+        top = latest.systolic;
+        bottom = latest.diastolic;
+        source = null;
+      }
+      const a = top?.valueQuantity;
+      const b = bottom?.valueQuantity;
+      const date = resultDate(source || top || bottom);
+      const sameTime = timestamp(top) === timestamp(bottom);
+      const unit = a?.unit || a?.code || b?.unit || b?.code || "";
+      const unitA = a?.code || a?.unit;
+      const unitB = b?.code || b?.unit;
+      const sameUnit = !unitA || !unitB || unitA === unitB || (a.unit && a.unit === b.unit);
+      let value = missing;
+      if (sameTime && sameUnit && Number.isFinite(a?.value) && Number.isFinite(b?.value)) {
+        value = ((a.comparator || "") + a.value + "/" + (b.comparator || "") + b.value + " " + unit).trim();
+      }
+      showResult("pressure", value, date);
+    }
+
+    // Print the value and the calendar date recorded by the server without shifting days.
+    function showResult(key, value, date) {
+      const row = document.getElementById(key);
+      row.textContent = value;
+      if (date) {
+        const time = document.createElement("time");
+        time.dateTime = date;
+        time.textContent = date.split("T")[0];
+        row.append(time);
+      }
+    }
+
+    loadRecord();
   </script>
 </body>
 </html>
