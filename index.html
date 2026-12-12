@@ -90,8 +90,8 @@
   <script>
     const missing = "Not recorded";
     const codes = {
-      height: "8302-2", pressure: "85354-9", systolic: "8480-6",
-      diastolic: "8462-4", hdl: "2085-9", ldl: "13457-7"
+      height: "8302-2", pressure: ["85354-9", "55284-4"], systolic: "8480-6",
+      diastolic: "8462-4", hdl: "2085-9", ldl: ["13457-7", "18262-6", "2089-1"]
     };
     const statusText = document.getElementById("status");
     const message = document.getElementById("message");
@@ -169,7 +169,7 @@
     // Match Observation or component code.coding against the requested LOINC code.
     function matches(item, code) {
       for (const coding of item?.code?.coding || []) {
-        if (coding.code === code && (!coding.system || coding.system === "http://loinc.org")) return true;
+        if ([code].flat().includes(coding.code) && (!coding.system || coding.system === "http://loinc.org")) return true;
       }
       return false;
     }
@@ -188,20 +188,36 @@
     // Request all matching Observation pages for the authorized patient and show four rows.
     async function loadResults(client) {
       const patient = client.patient.id;
-      const query = new URLSearchParams({ patient, code: Object.values(codes).join(",") });
+      const query = new URLSearchParams({ patient, code: Object.values(codes).flat().join(",") });
       const items = await client.request("Observation?" + query, { flat: true, pageLimit: 0 });
       const latest = {};
+      const pairs = new Map();
+      let found = false;
+      let pressure = null;
       for (const item of items) {
         if (item.resourceType !== "Observation" || ["cancelled", "entered-in-error"].includes(item.status)) continue;
         const subject = item.subject?.reference?.replace(/\/_history\/[^/]+$/, "");
         if (!subject?.endsWith("/Patient/" + patient) && subject !== "Patient/" + patient) continue;
         for (const [key, code] of Object.entries(codes)) {
-          if (matches(item, code) && (!latest[key] || timestamp(item) > timestamp(latest[key]))) {
-            latest[key] = item;
+          if (!matches(item, code)) continue;
+          found = true;
+          const time = timestamp(item);
+          if (key === "pressure") {
+            const value = panelText(item);
+            if (value && (!pressure || time >= pressure.time)) pressure = { item, time, value };
+          } else if (Number.isFinite(item.valueQuantity?.value)) {
+            if (key === "systolic" || key === "diastolic") {
+              // Only pair separate measurements taken at the same known time.
+              if (!Number.isFinite(time)) continue;
+              if (!pairs.has(time)) pairs.set(time, {});
+              pairs.get(time)[key] = item;
+            } else if (!latest[key] || time > timestamp(latest[key])) {
+              latest[key] = item;
+            }
           }
         }
       }
-      if (!Object.keys(latest).length) {
+      if (!found) {
         message.textContent = "This sandbox patient has no matching observations.";
         return;
       }
@@ -209,50 +225,51 @@
         const quantity = latest[key]?.valueQuantity;
         showResult(key, quantityText(quantity), resultDate(latest[key]));
       }
-      showPressure(latest);
+      // Prefer a panel on ties, but allow a newer complete standalone reading.
+      for (const [time, pair] of pairs) {
+        const value = pressureText(pair.systolic, pair.diastolic);
+        if (value && (!pressure || time > pressure.time)) {
+          pressure = { item: pair.systolic, time, value };
+        }
+      }
+      showResult("pressure", pressure?.value || missing, resultDate(pressure?.item));
       message.hidden = true;
       document.getElementById("results").hidden = false;
     }
 
-    // Keep valueQuantity.value beside its unit, including zero and any comparison sign.
+    // Round only the text on screen. The summary keeps the original FHIR numbers.
+    const displayNumber = new Intl.NumberFormat("en-US", {
+      maximumFractionDigits: 2, useGrouping: false
+    });
+
+    // Keep the comparison sign and unit beside the rounded value, including zero.
     function quantityText(quantity) {
       if (!Number.isFinite(quantity?.value)) return missing;
-      return ((quantity.comparator || "") + quantity.value + " " + (quantity.unit || quantity.code || "")).trim();
+      const number = (quantity.comparator || "") + displayNumber.format(quantity.value);
+      return (number + " " + (quantity.unit || quantity.code || "")).trim();
     }
 
-    // Prefer panel components. Separate readings must share a time to form one pressure.
-    function showPressure(latest) {
-      const panel = latest.pressure;
-      let top = latest.systolic;
-      let bottom = latest.diastolic;
-      if (panel) {
-        top = bottom = null;
-        for (const part of panel.component || []) {
-          if (matches(part, codes.systolic)) top = part;
-          if (matches(part, codes.diastolic)) bottom = part;
-        }
+    // Find systolic and diastolic by component code regardless of their order.
+    function panelText(panel) {
+      let top, bottom;
+      for (const part of panel.component || []) {
+        if (matches(part, codes.systolic)) top = part;
+        if (matches(part, codes.diastolic)) bottom = part;
       }
-      // If the panel is incomplete, use a complete standalone pair when available.
-      let source = panel;
-      if (panel && (top?.valueQuantity?.value == null || bottom?.valueQuantity?.value == null)
-          && latest.systolic && latest.diastolic) {
-        top = latest.systolic;
-        bottom = latest.diastolic;
-        source = null;
-      }
+      return pressureText(top, bottom);
+    }
+
+    // Show both pressure values together only when their units are compatible.
+    function pressureText(top, bottom) {
       const a = top?.valueQuantity;
       const b = bottom?.valueQuantity;
-      const date = resultDate(source || top || bottom);
-      const sameTime = timestamp(top) === timestamp(bottom);
-      const unit = a?.unit || a?.code || b?.unit || b?.code || "";
-      const unitA = a?.code || a?.unit;
-      const unitB = b?.code || b?.unit;
-      const sameUnit = !unitA || !unitB || unitA === unitB || (a.unit && a.unit === b.unit);
-      let value = missing;
-      if (sameTime && sameUnit && Number.isFinite(a?.value) && Number.isFinite(b?.value)) {
-        value = ((a.comparator || "") + a.value + "/" + (b.comparator || "") + b.value + " " + unit).trim();
-      }
-      showResult("pressure", value, date);
+      if (!Number.isFinite(a?.value) || !Number.isFinite(b?.value)) return "";
+      const unitA = a.code || a.unit;
+      const unitB = b.code || b.unit;
+      if (unitA && unitB && unitA !== unitB && !(a.unit && a.unit === b.unit)) return "";
+      const unit = a.unit || b.unit || unitA || unitB || "";
+      return ((a.comparator || "") + displayNumber.format(a.value) + "/" +
+        (b.comparator || "") + displayNumber.format(b.value) + " " + unit).trim();
     }
 
     // Print the value and the calendar date recorded by the server without shifting days.
@@ -486,9 +503,12 @@
     // Show a general Observation name and quantity or text.
     function resultLine(resource) {
       var name = codeText(resource.code) || "Result";
-      var quantity = resource.valueQuantity;
-      if (quantity && quantity.value != null) {
-        return name + ": " + quantity.value + (quantity.unit ? " " + quantity.unit : "");
+      if (matches(resource, codes.pressure)) {
+        const reading = panelText(resource);
+        if (reading) return name + ": " + reading;
+      }
+      if (Number.isFinite(resource.valueQuantity?.value)) {
+        return name + ": " + quantityText(resource.valueQuantity);
       }
       if (resource.valueString) return name + ": " + resource.valueString;
       return name;
