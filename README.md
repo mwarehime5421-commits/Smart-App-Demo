@@ -16,7 +16,7 @@ A patient-facing SMART on FHIR app for GitHub Pages. The patient signs in agains
 
 1. Put these files, including `.nojekyll`, at the root of a GitHub project repository and push them to `main`.
 2. In **Settings → Pages → Build and deployment**, select **Deploy from a branch**, then **main** and **/(root)**. Save.
-3. After deployment, open `launch.html` and sign in as a patient. The app opens `index.html` and shows the summary sections. **Create health link** encrypts the summary, hosts it on the public [SHL demo API](https://api.vaxx.link), and shows a QR code you can scan right away.
+3. After deployment, open `launch.html` and sign in as a patient. The app opens `index.html` and shows the summary sections. Select one or more clinical sections. **Create health link** encrypts the selection, hosts it on the public [SHL demo API](https://api.vaxx.link), and shows a QR code you can scan right away.
 
 | Page | Default GitHub Pages URL |
 | --- | --- |
@@ -28,4 +28,26 @@ These URLs assume a project site with the default domain. A repository named `<o
 
 ## Patient sign-in
 
-`launch.html` starts a standalone launch at the [SMART Health IT R4 sandbox](https://launch.smarthealthit.org/). The scope includes `patient/Patient.read` plus the summary resources (AllergyIntolerance, Condition, MedicationRequest, Immunization, Observation). The sandbox does not implement `Patient/$summary`, so `index.html` assembles the [International Patient Summary](https://hl7.org/fhir/uv/ips/) in the browser. **Create health link** encrypts that document and hosts it on the public [SHL demo API](https://api.vaxx.link), then builds a [SMART Health Link](https://hl7.org/fhir/uv/smart-health-cards-and-links/links-specification.html) you can scan in the [viewer](https://viewer.tcpdev.org/). [HL7 SMART App Launch](https://hl7.org/fhir/smart-app-launch/app-launch.html)
+`launch.html` starts a standalone launch at the [SMART Health IT R4 sandbox](https://launch.smarthealthit.org/). The scope includes `patient/Patient.read` plus the summary resources (AllergyIntolerance, Condition, MedicationRequest, Immunization, Observation). The sandbox does not implement `Patient/$summary`, so `index.html` assembles the [International Patient Summary](https://hl7.org/fhir/uv/ips/) in the browser. **Create health link** encrypts a custom FHIR document containing the selected sections and hosts it on the public [SHL demo API](https://api.vaxx.link), then builds a [SMART Health Link](https://hl7.org/fhir/uv/smart-health-cards-and-links/links-specification.html) you can scan in the [viewer](https://viewer.tcpdev.org/). [HL7 SMART App Launch](https://hl7.org/fhir/smart-app-launch/app-launch.html)
+
+## Choosing what to share
+
+All choices start unchecked. Select all checks available items. Clear all resets the selection. A change removes the displayed link and QR code. Earlier links remain usable by anyone who has them. Use sandbox data only.
+
+- Height, blood pressure, HDL and LDL use the same latest measurements as Recent results. A pressure reading can be a panel or two measurements taken at the same time.
+- Medical conditions, allergies, medications and immunizations use the loaded summary page (requested count 20 per type). NKA requires an explicit No Known Allergies entry without a conflicting allergy or a next page of allergy records. An empty list does not establish NKA.
+- Other lab results includes structured quantities, coded values, integers and booleans from observations categorized as laboratory on the loaded summary page. It excludes the four named measurements and standalone pressure components. Free-text results and component-only lab panels are omitted.
+
+The export is a partial FHIR document, which may lack required IPS sections. It includes the displayed name and birth date when available. The app builds new document-local references and copies selected clinical fields only. Source narratives, notes, extensions, linked resources, doses and other clinical context are omitted. This is a demo, not a complete clinical record.
+
+## Offline sharing test
+
+Run `python tests/sharing.py /path/to/assets` with Python Playwright, cryptography and Chromium at /usr/bin/chromium. Supply qrcode.min.js from qrcodejs 1.0.0 and a browser ESM bundle named jose.js built from jose 4.15.5. For example, in a temporary directory run
+
+```sh
+npm install jose@4.15.5 qrcodejs@1.0.0 esbuild
+node_modules/.bin/esbuild node_modules/jose/dist/browser/index.js --bundle --format=esm --outfile=jose.js
+cp node_modules/qrcodejs/qrcode.min.js .
+```
+
+The test uses synthetic SMART data and intercepts uploads locally. It decrypts each captured JWE with the generated link key and checks the resources, references, exclusion markers and QR display.

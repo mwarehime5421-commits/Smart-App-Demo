@@ -1,0 +1,133 @@
+"""Offline browser check. Pass a directory containing jose.js (browser ESM) and qrcode.min.js."""
+import base64
+import json
+import sys
+from pathlib import Path
+
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from playwright.sync_api import sync_playwright
+
+assets = Path(sys.argv[1])
+app = Path(__file__).resolve().parents[1] / 'index.html'
+fixture = """
+const secret = {text:{div:'PRIVATE'}, note:[{text:'PRIVATE'}],
+  extension:[{valueString:'PRIVATE'}], contained:[{id:'PRIVATE'}],
+  subject:{reference:'Patient/PRIVATE',display:'PRIVATE'}, id:'PRIVATE'};
+const concept = code => ({coding:[{code,extension:[{valueString:'PRIVATE'}]}]});
+function obs(code,value) {
+  return {...secret,resourceType:'Observation',status:'final',code:concept(code),
+    category:[concept('laboratory')],valueQuantity:{value,unit:'mg',extension:secret.extension}};
+}
+const panel = obs('85354-9');
+delete panel.valueQuantity;
+panel.component=[obs('8480-6',120),obs('8462-4',80),obs('2085-9',999)];
+const recent=[obs('8302-2',170),panel,obs('2085-9',45),obs('13457-7',90)];
+const records={
+  Observation:[...recent,obs('2345-7',100),
+    obs('14646-4',999),obs('22748-8',999),
+    {...obs('PRIVATE',999),subject:{reference:'Patient/other'}},
+    {...obs('PRIVATE',999),subject:{reference:'https://other.test/Patient/PRIVATE'}},
+    {...obs('PRIVATE',999),status:'entered-in-error'},{...obs('PRIVATE',999),category:[]}],
+  Condition:[{code:concept('condition')}],
+  AllergyIntolerance:location.hash==='#empty'?[]:[{code:concept(['#nka','#paged'].includes(location.hash)?'NKA':'allergen')}],
+  MedicationRequest:[{status:'active',intent:'order',medicationCodeableConcept:concept('medicine'),
+    reasonReference:[{reference:'PRIVATE'}]}],
+  Immunization:[{status:'completed',vaccineCode:concept('vaccine')}]
+};
+window.FHIR={oauth2:{ready:async()=>({
+  state:{serverUrl:'https://synthetic.test'},
+  patient:{id:'PRIVATE',read:async()=>({...secret,name:[{text:'Demo'}],birthDate:'2000-01-01'})},
+  request:async(url,opt)=>{
+    if(opt) return recent;
+    const type=url.split('?')[0];
+    return {resourceType:'Bundle',link:location.hash==='#paged'?[{relation:'next'}]:[],entry:records[type].map(item=>({resource:{...secret,resourceType:type,...item}}))};
+  }
+})}};
+window.fetch=async(url,options)=>{
+  if(url.endsWith('/file')) {
+    if(window.failUpload) return {ok:false,status:503};
+    window.upload=options.body;
+  }
+  return {ok:true,json:async()=>({id:'demo',managementToken:'mock'})};
+};
+"""
+
+def decode(value):
+    return base64.urlsafe_b64decode(value + '===')
+
+def verify(expected):
+    page.click('#share')
+    page.wait_for_selector('#qr img, #qr canvas', state='attached')
+    link = page.input_value('#share-link')
+    payload = json.loads(decode(link.split('shlink:/')[1]))
+    header, _, iv, ciphertext, tag = page.evaluate('window.upload').split('.')
+    plain = AESGCM(decode(payload['key'])).decrypt(
+        decode(iv), decode(ciphertext) + decode(tag), header.encode())
+    assert b'PRIVATE' not in plain and b'"value":999' not in plain
+    entries = json.loads(plain)['entry']
+    composition, patient, *resources = [e['resource'] for e in entries]
+    assert composition['subject']['reference'] == entries[1]['fullUrl']
+    assert set(patient) == {'resourceType','id','name','birthDate'}
+    if '85354-9' in expected:
+        bp = resources[expected.index('85354-9')]
+        assert [c['valueQuantity']['value'] for c in bp['component']] == [120,80]
+    assert patient['name'] == [{'text':'Demo'}] and patient['birthDate']=='2000-01-01'
+    assert len(resources) == len(expected) == len(composition['section'])
+    assert {r.get('subject', r.get('patient'))['reference'] for r in resources} == {entries[1]['fullUrl']}
+    assert {ref['reference'] for s in composition['section'] for ref in s['entry']} == {e['fullUrl'] for e in entries[2:]}
+    assert [next(r[k] for k in ('code','vaccineCode','medicationCodeableConcept') if k in r)
+            ['coding'][0]['code'] for r in resources] == expected
+    page.click('#clear-all')
+    assert page.is_disabled('#share') and not page.input_value('#share-link')
+    assert not page.locator('#qr *').count() and not page.get_attribute('#qr','title')
+
+with sync_playwright() as pw:
+    browser = pw.chromium.launch(executable_path='/usr/bin/chromium')
+    page = browser.new_page(viewport={'width':375,'height':800})
+    page.set_default_timeout(4000)
+    page.on('pageerror', lambda error: print(error))
+    def route(request):
+        url = request.request.url
+        if url == 'https://example.test/':
+            return request.fulfill(path=app)
+        if 'qrcode.min.js' in url or 'jose@' in url:
+            return request.fulfill(path=assets / ('jose.js' if 'jose@' in url else 'qrcode.min.js'),
+                                   headers={'Access-Control-Allow-Origin':'*'},content_type='application/javascript')
+        request.abort()
+    page.route('**/*', route)
+    page.add_init_script(fixture)
+    page.goto('https://example.test/')
+    page.wait_for_selector('#options input')
+    assert page.is_disabled('#share') and page.is_disabled('[value=nka]')
+    assert page.evaluate('document.body.scrollWidth<=innerWidth')
+    expected=['8302-2','85354-9','2085-9','13457-7','condition','allergen','medicine','vaccine','2345-7']
+    for i, code in enumerate(expected):
+        page.locator('input:enabled').nth(i).check()
+        verify([code])
+    page.click('#select-all')
+    verify(expected)
+    page.click('#select-all')
+    page.click('#share')
+    page.wait_for_selector('#qr img', state='attached')
+    page.uncheck('[value=height]')
+    assert not page.locator('#qr *').count() and not page.input_value('#share-link')
+    page.evaluate("location.hash='empty'")
+    page.reload()
+    page.wait_for_selector('[value=nka]')
+    assert page.is_disabled('[value=nka]') and page.is_disabled('[value=allergies]')
+    page.evaluate("location.hash='paged'")
+    page.reload()
+    page.wait_for_selector('[value=nka]')
+    assert page.is_disabled('[value=nka]')
+    page.evaluate("location.hash='nka'")
+    page.reload()
+    page.wait_for_selector('[value=nka]:enabled')
+    page.check('[value=nka]:enabled')
+    page.evaluate('window.failUpload=true')
+    page.click('#share')
+    page.wait_for_function("document.querySelector('#share-status').textContent.includes('try again')")
+    assert page.is_enabled('#share') and not page.input_value('#share-link')
+    assert not page.locator('#qr *').count()
+    page.evaluate('window.failUpload=false')
+    verify(['NKA'])
+    print('Passed synthetic sharing checks')
