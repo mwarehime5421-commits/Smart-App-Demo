@@ -35,6 +35,7 @@
     .panel + .panel { margin-top: .8rem; }
     ul { padding-left: 1.3rem; margin: 0; }
     li + li { margin-top: .35rem; }
+    .warning { background: #fff6df; color: #583a09; padding: .85rem 1rem; border-left: .28rem solid #ad6700; border-radius: .35rem; }
     #choices { border: none; padding: 0; margin: 0; min-width: 0; }
     #choices legend { font-weight: 600; padding: 0; }
     #choices button { background: #edf6f5; color: #006961; padding: .5rem .85rem; margin: .75rem .4rem 0 0; }
@@ -57,6 +58,7 @@
       <h1>My health record</h1>
       <a href="./" id="sign-out" hidden>Sign out</a>
     </header>
+    <p class="warning"><strong>Synthetic demo only.</strong> Never use real patient data. This demo is not for clinical decisions.</p>
     <p id="status" role="status">Loading your record…</p>
     <section id="signed-out" hidden>
       <p>Sign in as the patient to see your record from the SMART sandbox.</p>
@@ -95,8 +97,12 @@
           <div id="options"></div>
         </fieldset>
         <p>Choose at least one item. Your name and date of birth are included for identification. Measurements use your latest readings. Other lab results include structured lab values from your summary.</p>
-        <p>The public demo server stores an encrypted copy. Anyone with the link or QR code can read it. Changing your choices won’t revoke earlier links.</p>
-        <button id="share" type="button" disabled>Create health link</button>
+        <aside class="warning" id="sharing-warning">
+          <strong>Share synthetic data only.</strong> The public demo server stores an encrypted copy.
+          Anyone with the link or QR code can read and forward the shared record.
+          Clearing the code, changing your choices or signing out won’t revoke earlier links.
+        </aside>
+        <button id="share" style="margin-top: 1rem" aria-describedby="sharing-warning" type="button" disabled>Create health link</button>
         <p id="share-status" role="status"></p>
         <textarea id="share-link" aria-label="SMART Health Link" hidden readonly></textarea>
         <div id="qr" role="img" aria-label="QR code for the SMART Health Link"></div>

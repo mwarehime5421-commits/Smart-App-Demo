@@ -98,6 +98,11 @@ with sync_playwright() as pw:
     page.add_init_script(fixture)
     page.goto('https://example.test/')
     page.wait_for_selector('#options input')
+    assert page.get_by_text('Synthetic demo only.').is_visible()
+    warning = page.locator('#sharing-warning')
+    assert warning.is_visible()
+    for phrase in ('synthetic data only', 'Anyone with the link or QR code', 'won’t revoke earlier links'):
+        assert phrase in warning.inner_text()
     assert page.is_disabled('#share') and page.is_disabled('[value=nka]')
     assert page.evaluate('document.body.scrollWidth<=innerWidth')
     expected=['8302-2','85354-9','2085-9','13457-7','condition','allergen','medicine','vaccine','2345-7']
