@@ -65,6 +65,8 @@ window.FHIR={oauth2:{ready:async()=>({
     return {resourceType:'Bundle',link:location.hash==='#paged'?[{relation:'next'}]:[],entry:records[type].map(item=>({resource:{...secret,resourceType:type,...item}}))};
   }
 })}};
+"""
+mock_upload = """
 window.fetch=async(url,options)=>{
   if(url.endsWith('/file')) {
     if(window.failUpload) return {ok:false,status:503};
@@ -77,7 +79,7 @@ window.fetch=async(url,options)=>{
 def decode(value):
     return base64.urlsafe_b64decode(value + '===')
 
-def verify(expected):
+def verify(expected, name="Demo"):
     page.click('#share')
     page.wait_for_selector('#qr img, #qr canvas', state='attached')
     link = page.input_value('#share-link')
@@ -105,7 +107,7 @@ def verify(expected):
     if '85354-9' in expected:
         bp = resources[expected.index('85354-9')]
         assert [c['valueQuantity']['value'] for c in bp['component']] == [120,80]
-    assert patient['name'] == [{'text':'Demo'}] and patient['birthDate']=='2000-01-01'
+    assert patient['name'] == [{'text':name}] and patient['birthDate']=='2000-01-01'
     assert len(resources) == len(expected) == len(composition['section'])
     assert {r.get('subject', r.get('patient'))['reference'] for r in resources} == {entries[1]['fullUrl']}
     assert {ref['reference'] for s in composition['section'] for ref in s['entry']} == {e['fullUrl'] for e in entries[2:]}
@@ -124,14 +126,14 @@ with sync_playwright() as pw:
         url = request.request.url
         if url in ['https://example.test/'+file for file in ('passport.js','passport.css','sandbox.js')]:
             return request.fulfill(path=app.parent / url.split('/')[-1])
-        if url == 'https://example.test/':
+        if url in ('https://example.test/', 'https://example.test/?demo=morgan'):
             return request.fulfill(path=app)
         if 'qrcode.min.js' in url or 'jose@' in url:
             return request.fulfill(path=assets / ('jose.js' if 'jose@' in url else 'qrcode.min.js'),
                                    headers={'Access-Control-Allow-Origin':'*'},content_type='application/javascript')
         request.abort()
     page.route('**/*', route)
-    page.add_init_script(fixture)
+    page.add_init_script(fixture + mock_upload)
     page.goto('https://example.test/')
     page.wait_for_selector('#options input')
     assert page.get_by_text('Synthetic demo only.').is_visible()
@@ -211,4 +213,42 @@ with sync_playwright() as pw:
     assert page.url.endswith('#records')
     page.set_viewport_size({'width':1280,'height':900})
     assert page.evaluate('document.body.scrollWidth<=innerWidth')
-    print('Passed synthetic portal and sharing checks')
+    # Simulate a signed-out visitor. Count any attempt to access SMART in local mode.
+    page = browser.new_page()
+    page.route('**/*', route)
+    page.add_init_script(mock_upload)
+    page.add_init_script("""
+        window.smartCalls = 0;
+        window.FHIR = {oauth2:{ready:async()=>{window.smartCalls++; throw Error('Signed out')}}};
+    """)
+    page.goto('https://example.test/')
+    page.wait_for_selector('#try-demo')
+    page.evaluate("sessionStorage.setItem('test-marker','keep')")
+    page.set_viewport_size({'width':360,'height':800})
+    assert page.evaluate('document.body.scrollWidth<=innerWidth')
+    page.click('#try-demo')
+    page.wait_for_selector('input[value=nka]')
+    assert page.evaluate('window.smartCalls') == 0
+    assert page.inner_text('#welcome') == 'Welcome, Morgan Demo'
+    assert page.inner_text('#allergies') == page.inner_text('#urgent-allergy') == 'NKA (No Known Allergies)'
+    assert page.locator('#options input:checked').count() == 0
+    assert page.is_disabled('#share') and page.is_disabled('#print')
+    page.click('#theme')
+    assert page.evaluate('document.body.scrollWidth<=innerWidth')
+    for keys, expected in [(['nka'], ['716186003']), (['height'], ['8302-2']),
+                           (['height','nka'], ['8302-2','716186003'])]:
+        for key in keys:
+            page.check('input[value='+key+']')
+        for media in ('print','screen'):
+            page.emulate_media(media=media)
+            assert page.is_visible('#preview')
+            assert page.inner_text('#preview').count('NKA (No Known Allergies)') == int('nka' in keys)
+            if media == 'print':
+                assert not page.is_visible('#emergency') and not page.is_visible('#summary')
+        verify(expected, 'Morgan Demo')
+    assert page.evaluate('window.smartCalls') == 0
+    page.click('#sign-out')
+    page.wait_for_selector('#try-demo')
+    assert page.evaluate("sessionStorage.getItem('test-marker')") == 'keep'
+    assert page.is_hidden('#record')
+    print('Passed synthetic portal, sharing and Morgan Demo checks')

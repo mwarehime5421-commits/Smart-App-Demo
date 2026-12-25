@@ -30,7 +30,11 @@
         <div><small>My Health Passport</small>
           <h1>Your health, your choice, your control.</h1>
           <p>Explore a sample patient’s health history and choose which details to share through a SMART Health Link.</p>
-          <a class="button" href="./launch.html" data-icon="arrow">Sign in to the SMART sandbox</a>
+          <div class="launch-actions">
+            <a class="button" href="./launch.html" data-icon="arrow">Sign in to the SMART sandbox</a>
+            <a class="button" id="try-demo" href="?demo=morgan" data-icon="book" aria-describedby="demo-description">Try NKA demo</a>
+          </div>
+          <p id="demo-description">Meet Morgan Demo, a fictional patient with documented no known allergies. No sandbox sign-in required.</p>
         </div>
         <div class="pass" aria-hidden="true"><span data-icon="book"></span>Health Passport<div></div></div>
       </div>
@@ -127,20 +131,59 @@
     const message = document.getElementById("message");
     const signOut = document.getElementById("sign-out");
 
+    // Use a separate page load. Never combine an OAuth callback with the local demo.
+    const localDemo = location.search === "?demo=morgan";
+
     // Clear the local SMART session so the sign-in links return.
     signOut.addEventListener("click", function (event) {
       event.preventDefault();
-      sessionStorage.clear();
+      if (!localDemo) sessionStorage.clear();
       location.replace("./");
     });
+
+    // In-memory synthetic FHIR data only. No SMART session, credentials or server writes.
+    function morganDemo() {
+      const patient = {
+        resourceType: "Patient", id: "morgan-demo",
+        name: [{ use: "official", given: ["Morgan"], family: "Demo" }],
+        birthDate: "2000-01-01"
+      };
+      const reference = "Patient/" + patient.id;
+      const records = [
+        {
+          resourceType: "AllergyIntolerance", patient: { reference },
+          code: { coding: [{ system: "http://snomed.info/sct", code: "716186003", display: "No known allergy" }] }
+        },
+        {
+          resourceType: "Observation", subject: { reference }, status: "final",
+          code: loinc("8302-2", "Body height"), effectiveDateTime: "2025-01-15",
+          valueQuantity: { value: 170, unit: "cm", system: "http://unitsofmeasure.org", code: "cm" }
+        }
+      ];
+      return {
+        patient: { id: patient.id, read: async () => patient },
+        async request(path, options) {
+          const type = path.split("?")[0];
+          const resources = records.filter(item => item.resourceType === type);
+          if (options?.flat) return resources;
+          return { resourceType: "Bundle", type: "searchset", total: resources.length,
+            entry: resources.map(resource => ({ resource })) };
+        }
+      };
+    }
 
     // Restore SMART sign-in and read Patient first so identity survives a results error.
     async function loadRecord() {
       let client, summaryLoad, recent;
       try {
-        client = await FHIR.oauth2.ready();
-        // Only the SMART Health IT sandbox is supported by this demonstration.
-        if (!sandboxIssuer(client.state?.serverUrl)) throw Error();
+        if (localDemo) {
+          client = morganDemo();
+          signOut.textContent = "Exit demo";
+          document.querySelector(".welcome small").textContent = "Fictional patient · Local demo";
+        } else {
+          client = await FHIR.oauth2.ready();
+          if (!sandboxIssuer(client.state?.serverUrl)) throw Error();
+        }
         signOut.hidden = false;
         const patient = await client.patient.read();
         if (!client.patient.id || patient.id !== client.patient.id) throw Error();

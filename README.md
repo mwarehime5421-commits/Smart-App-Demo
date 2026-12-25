@@ -6,6 +6,12 @@ Synthetic demonstration only. Never use real patient data or rely on this portal
 
 A patient-facing SMART on FHIR app for GitHub Pages. The patient signs in against the SMART Health IT R4 sandbox. The app builds an International Patient Summary from that record and can create a SMART Health Link for it.
 
+## Try the NKA demo
+
+Choose **Try NKA demo** on the welcome screen to open Morgan Demo without signing in. This fictional record exists only in memory. It contains an explicit SNOMED CT 716186003 allergy entry and a sample height for testing selective sharing. No sandbox record is read or modified in this mode.
+
+Select NKA in the privacy center to preview or print it under Allergies. To check exclusion, clear the selection and choose only Height. Creating a link sends the selected encrypted document to the public demo service. **Exit demo** leaves the local record without clearing a separate SMART session. Existing links remain usable.
+
 ## Using the portal
 
 - The dashboard shows the latest available measurements. Trends plot up to 12 dated measurements in the same recorded unit, with a text list in UTC. A graph needs at least two different timestamps. Comparators and missing units are excluded. Blood pressure uses panel components or matching pairs taken at the same time.

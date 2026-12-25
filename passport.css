@@ -50,7 +50,11 @@ h2 {font-size:1.5rem; margin:2rem 0 1rem; scroll-margin-top:1rem}
 .intro {min-height:410px;padding:clamp(2rem,6vw,5rem)}
 .intro h1 {font-size:clamp(2.5rem,5vw,4.4rem);max-width:16ch;line-height:1.07}
 .intro p {max-width:49ch;margin:1.5rem 0}
-.intro .button {flex-direction:row-reverse}
+.launch-actions {display:flex; flex-wrap:wrap; gap:.8rem}
+.intro .button {flex-direction:row-reverse; flex-shrink:1}
+#try-demo {background:transparent; color:white; border:1px solid #89efdc}
+#try-demo:hover {background:#ffffff19}
+#demo-description {font-size:.94rem; margin-bottom:0}
 .pass {transform:rotate(12deg); margin-right:6%; width:224px; aspect-ratio:.75; border:1px solid #70d9ce; border-radius:10px 22px 22px 10px; display:grid; justify-items:center; align-content:center; gap:1.5rem; background:linear-gradient(135deg,#088681,#08465c); box-shadow:inset 9px 0 #052e43,4px 5px #d7eeef,7px 8px #074159,0 24px 36px #05223888; flex:none; color:#d6fff5; font-weight:700; font-size:1.25rem}
 .pass .icon {width:88px;height:88px}
 .pass div {width:45%;height:5px;border-block:1px solid}
