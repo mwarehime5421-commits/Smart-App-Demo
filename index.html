@@ -350,7 +350,6 @@
     async function loadSummary(client, patient) {
       const status = document.getElementById("summary-status");
       const data = { patient };
-      let moreAllergies = false;
       // Read each patient-scoped Bundle.entry list and label failed sections separately.
       await Promise.all(sections.map(async function ([key, type, label]) {
         const id = key === "results" ? "general-results" : key;
@@ -358,19 +357,21 @@
           const query = new URLSearchParams({ patient: patient.id, _count: 20 });
           const bundle = await client.request(type + "?" + query);
           if (bundle.resourceType !== "Bundle") throw Error();
-          const items = [];
+          let items = [];
           for (const { resource } of bundle.entry || []) {
             if (resource?.resourceType !== type) continue;
             if (belongsToPatient(resource, client)) items.push(resource);
           }
-          if (key === "allergies" && bundle.link?.some(link => link.relation === "next")) {
-            moreAllergies = true;
+          if (key === "allergies") {
+            const incomplete = bundle.link?.some(link => link.relation === "next")
+              || bundle.total > items.length;
+            items = resolveAllergies(items, incomplete);
           }
           fillList(id, items, label);
           data[key] = items;
         } catch {
           const error = document.createElement("li");
-          error.textContent = "Couldn’t load this section.";
+          error.textContent = key === "allergies" ? unknownAllergies : "Couldn’t load this section.";
           document.getElementById(id).replaceChildren(error);
         }
       }));
@@ -380,16 +381,41 @@
         return;
       }
       status.hidden = true;
-      return { ...data, moreAllergies };
+      return data;
+    }
+
+    const unknownAllergies = "Allergy status unknown";
+    const nkaLabel = "NKA (No Known Allergies)";
+    const nkaCoding = { system: "http://snomed.info/sct", code: "716186003", display: "No known allergy" };
+
+    function isNkaCoding(coding) {
+      return coding.system === nkaCoding.system && coding.code === nkaCoding.code;
     }
 
     function isNka(item) {
-      return item.code?.coding?.some(c => c.system === "http://snomed.info/sct" && c.code === "716186003")
-        || /^(nka|no known allergies?)$/i.test(codeText(item.code).trim());
+      const coding = item.code?.coding || [];
+      const explicit = /^(?:nka|no known allerg(?:y|ies)|nka \(no known allergies\))$/i;
+      return coding.some(isNkaCoding)
+        || explicit.test(item.code?.text?.trim() || "")
+        || coding.some(c => explicit.test((c.display || c.code || "").trim()));
+    }
+
+    // Resolve once so the list, checkboxes and shared document agree.
+    function resolveAllergies(items, incomplete) {
+      const allergies = items.filter(item => !isNka(item) && codeLabel(item));
+      if (allergies.length) return allergies;
+      if (incomplete || items.some(item => !isNka(item))) return [];
+      // A free-text NKA label cannot override a different coded SNOMED allergy.
+      if (items.some(item => item.reaction?.length || item.code.coding?.some(c =>
+        c.system === nkaCoding.system && !isNkaCoding(c)))) return [];
+      const nka = items.find(item =>
+        !item.verificationStatus?.coding?.some(c => c.code !== "confirmed") &&
+        !item.clinicalStatus?.coding?.some(c => c.code !== "active"));
+      return nka ? [{ ...nka, code: { coding: [nkaCoding] } }] : [];
     }
 
     function allergyLabel(item) {
-      return isNka(item) ? "NKA — No known allergies" : codeLabel(item);
+      return isNka(item) ? nkaLabel : codeLabel(item);
     }
 
     function otherLab(item) {
@@ -406,16 +432,11 @@
         summary[key] ||= [];
         addOption(key, title);
       }
-      // Never infer NKA from an empty list or let bulk selection assert it.
-      const allergies = data.allergies.filter(item => !isNka(item));
-      const nka = data.allergies.filter(item => isNka(item) &&
-        !item.verificationStatus?.coding?.some(c => ["refuted", "entered-in-error"].includes(c.code)) &&
-        !item.clinicalStatus?.coding?.some(c => ["inactive", "resolved"].includes(c.code)));
-      summary.allergies = allergies;
-      summary.nka = data.moreAllergies || allergies.length ? [] : nka;
+      summary.nka = data.allergies.filter(isNka);
+      summary.allergies = data.allergies.filter(item => !isNka(item));
       for (const [key, , , title] of sections) {
-        addOption(key, title);
-        if (key === "allergies") addOption("nka", "NKA — No known allergies");
+        if (key === "allergies" && summary.nka.length) addOption("nka", nkaLabel);
+        else addOption(key, title);
       }
       choices.disabled = false;
     }
@@ -475,7 +496,7 @@
       list.textContent = "";
       if (!items.length) {
         var empty = document.createElement("li");
-        empty.textContent = "None recorded";
+        empty.textContent = id === "allergies" ? unknownAllergies : "None recorded";
         list.appendChild(empty);
         return;
       }
@@ -627,7 +648,7 @@
         include(key, title, ["height", "pressure"].includes(key) ? "8716-3" : "30954-2");
       }
       for (const [key, , , title, code] of sections) include(key, title, code);
-      include("nka", "NKA — No known allergies", "48765-2");
+      include("nka", nkaLabel, "48765-2");
       if (!included.length) throw Error("Select a clinical section.");
 
       var composition = {

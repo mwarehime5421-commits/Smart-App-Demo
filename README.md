@@ -35,14 +35,14 @@ These URLs assume a project site with the default domain. A repository named `<o
 All choices start unchecked. Select all checks available items. Clear all resets the selection. A change removes the displayed link and QR code. Earlier links remain usable by anyone who has them. Use sandbox data only.
 
 - Height, blood pressure, HDL and LDL use the same latest measurements as Recent results. A pressure reading can be a panel or two measurements taken at the same time.
-- Medical conditions, allergies, medications and immunizations use the loaded summary page (requested count 20 per type). NKA requires an explicit No Known Allergies entry without a conflicting allergy or a next page of allergy records. An empty list does not establish NKA.
+- Medical conditions, allergies, medications and immunizations use the loaded summary page (requested count 20 per type). NKA requires an explicit No Known Allergies entry without a conflicting allergy or a next page of allergy records. The Allergies section shows “Allergy status unknown” when information is missing. Documented allergies take priority over conflicting NKA entries. Explicit NKA is optional and shared as SNOMED CT 716186003 only when selected.
 - Other lab results includes structured quantities, coded values, integers and booleans from observations categorized as laboratory on the loaded summary page. It excludes the four named measurements and standalone pressure components. Free-text results and component-only lab panels are omitted.
 
 The export is a partial FHIR document, which may lack required IPS sections. It includes the displayed name and birth date when available. The app builds new document-local references and copies selected clinical fields only. Source narratives, notes, extensions, linked resources, doses and other clinical context are omitted. This is a demo, not a complete clinical record.
 
 ## Offline sharing test
 
-Run `python tests/sharing.py /path/to/assets` with Python Playwright, cryptography and Chromium at /usr/bin/chromium. Supply qrcode.min.js from qrcodejs 1.0.0 and a browser ESM bundle named jose.js built from jose 4.15.5. For example, in a temporary directory run
+Run `python tests/sharing.py /path/to/assets` with Python Playwright, cryptography, Pillow, zxing-cpp and Chromium at /usr/bin/chromium. Supply qrcode.min.js from qrcodejs 1.0.0 and a browser ESM bundle named jose.js built from jose 4.15.5. For example, in a temporary directory run
 
 ```sh
 npm install jose@4.15.5 qrcodejs@1.0.0 esbuild
