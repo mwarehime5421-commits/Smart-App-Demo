@@ -1,5 +1,8 @@
 """Offline browser check. Pass a directory containing jose.js (browser ESM) and qrcode.min.js."""
 import base64
+import io
+import zxingcpp
+from PIL import Image, ImageOps
 import json
 import sys
 from pathlib import Path
@@ -22,6 +25,18 @@ const panel = obs('85354-9');
 delete panel.valueQuantity;
 panel.component=[obs('8480-6',120),obs('8462-4',80),obs('2085-9',999)];
 const recent=[obs('8302-2',170),panel,obs('2085-9',45),obs('13457-7',90)];
+const nka = {code:{coding:[{system:'http://snomed.info/sct',code:'716186003'}]}};
+const allergen = {code:concept('allergen')};
+const allergyCases = {
+  empty: [], paged: [nka], nka: [nka], conflict: [nka,allergen],
+  text: [{code:{text:'No known allergies'}}],
+  inactive: [{...nka,clinicalStatus:concept('inactive')}],
+  refuted: [{...nka,verificationStatus:concept('refuted')}],
+  wrongLabel: [{code:{...nka.code,text:'Peanut allergy'}}],
+  mixedStatus: [nka,{...nka,verificationStatus:concept('refuted')}],
+  contradictory: [{code:{text:'NKA',coding:[{system:'http://snomed.info/sct',code:'91935009'}]}}],
+  missing: [{}], other: [{...nka,patient:{reference:'Patient/other'}}]
+};
 const records={
   Observation:[...recent,obs('2345-7',100),
     obs('14646-4',999),obs('22748-8',999),
@@ -29,7 +44,7 @@ const records={
     {...obs('PRIVATE',999),subject:{reference:'https://other.test/Patient/PRIVATE'}},
     {...obs('PRIVATE',999),status:'entered-in-error'},{...obs('PRIVATE',999),category:[]}],
   Condition:[{code:concept('condition')}],
-  AllergyIntolerance:location.hash==='#empty'?[]:[{code:concept(['#nka','#paged'].includes(location.hash)?'NKA':'allergen')}],
+  AllergyIntolerance:allergyCases[location.hash.slice(1)] || [allergen],
   MedicationRequest:[{status:'active',intent:'order',medicationCodeableConcept:concept('medicine'),
     reasonReference:[{reference:'PRIVATE'}]}],
   Immunization:[{status:'completed',vaccineCode:concept('vaccine')}]
@@ -59,6 +74,9 @@ def verify(expected):
     page.click('#share')
     page.wait_for_selector('#qr img, #qr canvas', state='attached')
     link = page.input_value('#share-link')
+    image = page.eval_on_selector('#qr canvas', 'c=>c.toDataURL()')
+    pixels = Image.open(io.BytesIO(base64.b64decode(image.split(',')[1]))).convert('RGB')
+    assert zxingcpp.read_barcode(ImageOps.expand(pixels,32,'white')).text == link
     payload = json.loads(decode(link.split('shlink:/')[1]))
     header, _, iv, ciphertext, tag = page.evaluate('window.upload').split('.')
     plain = AESGCM(decode(payload['key'])).decrypt(
@@ -66,6 +84,12 @@ def verify(expected):
     assert b'PRIVATE' not in plain and b'"value":999' not in plain
     entries = json.loads(plain)['entry']
     composition, patient, *resources = [e['resource'] for e in entries]
+    if '716186003' in expected:
+        assert resources[-1]['resourceType'] == 'AllergyIntolerance'
+        assert resources[-1]['code']['coding'][0]['system'] == 'http://snomed.info/sct'
+        assert composition['section'][-1]['title'] == 'NKA (No Known Allergies)'
+    else:
+        assert b'716186003' not in plain and b'NKA' not in plain
     assert composition['subject']['reference'] == entries[1]['fullUrl']
     assert set(patient) == {'resourceType','id','name','birthDate'}
     if '85354-9' in expected:
@@ -103,7 +127,7 @@ with sync_playwright() as pw:
     assert warning.is_visible()
     for phrase in ('synthetic data only', 'Anyone with the link or QR code', 'won’t revoke earlier links'):
         assert phrase in warning.inner_text()
-    assert page.is_disabled('#share') and page.is_disabled('[value=nka]')
+    assert page.is_disabled('#share') and not page.locator('[value=nka]').count()
     assert page.evaluate('document.body.scrollWidth<=innerWidth')
     expected=['8302-2','85354-9','2085-9','13457-7','condition','allergen','medicine','vaccine','2345-7']
     for i, code in enumerate(expected):
@@ -116,23 +140,34 @@ with sync_playwright() as pw:
     page.wait_for_selector('#qr img', state='attached')
     page.uncheck('[value=height]')
     assert not page.locator('#qr *').count() and not page.input_value('#share-link')
-    page.evaluate("location.hash='empty'")
-    page.reload()
-    page.wait_for_selector('[value=nka]')
-    assert page.is_disabled('[value=nka]') and page.is_disabled('[value=allergies]')
-    page.evaluate("location.hash='paged'")
-    page.reload()
-    page.wait_for_selector('[value=nka]')
-    assert page.is_disabled('[value=nka]')
-    page.evaluate("location.hash='nka'")
-    page.reload()
-    page.wait_for_selector('[value=nka]:enabled')
-    page.check('[value=nka]:enabled')
+    def load_case(case):
+        page.evaluate('name => location.hash = name', case)
+        page.reload()
+        page.wait_for_selector('#options input')
+        return page.inner_text('#allergies')
+
+    for case in ('empty', 'missing', 'paged', 'inactive', 'refuted', 'other', 'contradictory', 'wrongLabel', 'mixedStatus'):
+        assert load_case(case) == 'Allergy status unknown'
+        assert not page.locator('[value=nka]').count()
+        assert page.is_disabled('[value=allergies]')
+    assert load_case('conflict') == 'allergen'
+    assert not page.locator('[value=nka]').count()
+    page.check('[value=allergies]')
+    verify(['allergen'])
+    assert load_case('text') == 'NKA (No Known Allergies)'
+    page.check('[value=nka]')
+    page.check('[value=height]')
+    verify(['8302-2','716186003'])
+    assert load_case('nka') == 'NKA (No Known Allergies)'
+    assert not page.is_checked('[value=nka]')
+    page.check('[value=height]')
+    verify(['8302-2'])
+    page.check('[value=nka]')
     page.evaluate('window.failUpload=true')
     page.click('#share')
     page.wait_for_function("document.querySelector('#share-status').textContent.includes('try again')")
     assert page.is_enabled('#share') and not page.input_value('#share-link')
     assert not page.locator('#qr *').count()
     page.evaluate('window.failUpload=false')
-    verify(['NKA'])
+    verify(['716186003'])
     print('Passed synthetic sharing checks')
