@@ -32,6 +32,8 @@ const allergyCases = {
   text: [{code:{text:'No known allergies'}}],
   inactive: [{...nka,clinicalStatus:concept('inactive')}],
   refuted: [{...nka,verificationStatus:concept('refuted')}],
+  wrongLabel: [{code:{...nka.code,text:'Peanut allergy'}}],
+  mixedStatus: [nka,{...nka,verificationStatus:concept('refuted')}],
   contradictory: [{code:{text:'NKA',coding:[{system:'http://snomed.info/sct',code:'91935009'}]}}],
   missing: [{}], other: [{...nka,patient:{reference:'Patient/other'}}]
 };
@@ -144,7 +146,7 @@ with sync_playwright() as pw:
         page.wait_for_selector('#options input')
         return page.inner_text('#allergies')
 
-    for case in ('empty', 'missing', 'paged', 'inactive', 'refuted', 'other', 'contradictory'):
+    for case in ('empty', 'missing', 'paged', 'inactive', 'refuted', 'other', 'contradictory', 'wrongLabel', 'mixedStatus'):
         assert load_case(case) == 'Allergy status unknown'
         assert not page.locator('[value=nka]').count()
         assert page.is_disabled('[value=allergies]')

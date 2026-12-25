@@ -392,12 +392,14 @@
       return coding.system === nkaCoding.system && coding.code === nkaCoding.code;
     }
 
+    function nkaText(value) {
+      return /^(?:nka|no known allerg(?:y|ies)|nka \(no known allergies\))$/i.test(value?.trim() || "");
+    }
+
     function isNka(item) {
       const coding = item.code?.coding || [];
-      const explicit = /^(?:nka|no known allerg(?:y|ies)|nka \(no known allergies\))$/i;
-      return coding.some(isNkaCoding)
-        || explicit.test(item.code?.text?.trim() || "")
-        || coding.some(c => explicit.test((c.display || c.code || "").trim()));
+      return coding.some(isNkaCoding) || nkaText(item.code?.text)
+        || coding.some(c => nkaText(c.display) || nkaText(c.code));
     }
 
     // Resolve once so the list, checkboxes and shared document agree.
@@ -405,13 +407,16 @@
       const allergies = items.filter(item => !isNka(item) && codeLabel(item));
       if (allergies.length) return allergies;
       if (incomplete || items.some(item => !isNka(item))) return [];
-      // A free-text NKA label cannot override a different coded SNOMED allergy.
-      if (items.some(item => item.reaction?.length || item.code.coding?.some(c =>
-        c.system === nkaCoding.system && !isNkaCoding(c)))) return [];
-      const nka = items.find(item =>
-        !item.verificationStatus?.coding?.some(c => c.code !== "confirmed") &&
-        !item.clinicalStatus?.coding?.some(c => c.code !== "active"));
-      return nka ? [{ ...nka, code: { coding: [nkaCoding] } }] : [];
+      // A single contradictory label, reaction or status makes NKA unsafe to assert.
+      const conflict = items.some(item =>
+        item.reaction?.length ||
+        (item.code.text && !nkaText(item.code.text)) ||
+        item.code.coding?.some(c =>
+          (c.display && !nkaText(c.display)) ||
+          (c.code && !isNkaCoding(c) && !nkaText(c.code))) ||
+        item.verificationStatus?.coding?.some(c => c.code !== "confirmed") ||
+        item.clinicalStatus?.coding?.some(c => c.code !== "active"));
+      return conflict || !items.length ? [] : [{ ...items[0], code: { coding: [nkaCoding] } }];
     }
 
     function allergyLabel(item) {
