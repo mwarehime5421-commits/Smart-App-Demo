@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
   <title>My record | SMART Patient App</title>
   <script src="https://cdn.jsdelivr.net/npm/fhirclient@3.0.1/bundle/fhir-client.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
@@ -34,6 +35,15 @@
     .panel + .panel { margin-top: .8rem; }
     ul { padding-left: 1.3rem; margin: 0; }
     li + li { margin-top: .35rem; }
+    .warning { background: #fff6df; color: #583a09; padding: .85rem 1rem; border-left: .28rem solid #ad6700; border-radius: .35rem; }
+    #choices { border: none; padding: 0; margin: 0; min-width: 0; }
+    #choices legend { font-weight: 600; padding: 0; }
+    #choices button { background: #edf6f5; color: #006961; padding: .5rem .85rem; margin: .75rem .4rem 0 0; }
+    #options label:has(input:disabled) { color: #526575; cursor: default; background: #f3f7f8; }
+    #options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: .5rem; margin-top: .8rem; }
+    #options label { display: flex; align-items: center; gap: .6rem; padding: .7rem; border: 1px solid #d4e0e4; border-radius: .5rem; cursor: pointer; }
+    #options label:has(:checked) { background: #ebfaf7; border-color: #087970; }
+    #options input { accent-color: #006961; width: 1.15rem; height: 1.15rem; }
     button, textarea { font: inherit; }
     button { background: #006961; color: white; padding: .75rem 1rem; border: none; border-radius: .5rem; cursor: pointer; }
     button:disabled { background: #526575; cursor: default; }
@@ -48,6 +58,7 @@
       <h1>My health record</h1>
       <a href="./" id="sign-out" hidden>Sign out</a>
     </header>
+    <p class="warning"><strong>Synthetic demo only.</strong> Never use real patient data. This demo is not for clinical decisions.</p>
     <p id="status" role="status">Loading your record…</p>
     <section id="signed-out" hidden>
       <p>Sign in as the patient to see your record from the SMART sandbox.</p>
@@ -79,8 +90,19 @@
       </div>
       <h2>SMART Health Link</h2>
       <div class="panel">
-        <p>Create a link to your International Patient Summary. The public demo server stores an encrypted copy. Anyone with the link or QR code can read it.</p>
-        <button id="share" type="button" disabled>Create health link</button>
+        <fieldset id="choices" disabled>
+          <legend>Choose what to share</legend>
+          <button id="select-all" type="button">Select all</button>
+          <button id="clear-all" type="button">Clear all</button>
+          <div id="options"></div>
+        </fieldset>
+        <p>Choose at least one item. Your name and date of birth are included for identification. Measurements use your latest readings. Other lab results include structured lab values from your summary.</p>
+        <aside class="warning" id="sharing-warning">
+          <strong>Share synthetic data only.</strong> The public demo server stores an encrypted copy.
+          Anyone with the link or QR code can read and forward the shared record.
+          Clearing the code, changing your choices or signing out won’t revoke earlier links.
+        </aside>
+        <button id="share" style="margin-top: 1rem" aria-describedby="sharing-warning" type="button" disabled>Create health link</button>
         <p id="share-status" role="status"></p>
         <textarea id="share-link" aria-label="SMART Health Link" hidden readonly></textarea>
         <div id="qr" role="img" aria-label="QR code for the SMART Health Link"></div>
@@ -91,7 +113,7 @@
     const missing = "Not recorded";
     const codes = {
       height: "8302-2", pressure: ["85354-9", "55284-4"], systolic: "8480-6",
-      diastolic: "8462-4", hdl: "2085-9", ldl: ["13457-7", "18262-6", "2089-1"]
+      diastolic: "8462-4", hdl: ["2085-9", "14646-4"], ldl: ["22748-8", "13457-7", "18262-6", "2089-1"]
     };
     const statusText = document.getElementById("status");
     const message = document.getElementById("message");
@@ -106,14 +128,14 @@
 
     // Restore SMART sign-in and read Patient first so identity survives a results error.
     async function loadRecord() {
-      let client;
+      let client, summaryLoad, recent;
       try {
         client = await FHIR.oauth2.ready();
         signOut.hidden = false;
         const patient = await client.patient.read();
         if (!client.patient.id || patient.id !== client.patient.id) throw Error();
         showPatient(patient);
-        loadSummary(client, patient);
+        summaryLoad = loadSummary(client, patient);
         statusText.hidden = true;
       } catch {
         const params = new URLSearchParams(location.search);
@@ -125,10 +147,12 @@
       }
 
       try {
-        await loadResults(client);
+        recent = await loadResults(client);
       } catch {
         message.textContent = "We couldn’t load your recent results. Please try again later.";
       }
+      const data = await summaryLoad;
+      if (data) setupSharing(data, recent || {});
     }
 
     // Read Patient.name, gender and birthDate into the four identity fields.
@@ -185,6 +209,14 @@
       return Number.isFinite(time) ? time : -Infinity;
     }
 
+    // An identical patient ID on a different FHIR server is a different identity.
+    function belongsToPatient(resource, client) {
+      const ref = (resource.patient || resource.subject)?.reference?.replace(/\/_history\/[^/]+$/, "");
+      const path = "Patient/" + client.patient.id;
+      const base = client.state?.serverUrl?.replace(/\/+$/, "");
+      return ref === path || Boolean(base && ref === base + "/" + path);
+    }
+
     // Request all matching Observation pages for the authorized patient and show four rows.
     async function loadResults(client) {
       const patient = client.patient.id;
@@ -196,8 +228,7 @@
       let pressure = null;
       for (const item of items) {
         if (item.resourceType !== "Observation" || ["cancelled", "entered-in-error"].includes(item.status)) continue;
-        const subject = item.subject?.reference?.replace(/\/_history\/[^/]+$/, "");
-        if (!subject?.endsWith("/Patient/" + patient) && subject !== "Patient/" + patient) continue;
+        if (!belongsToPatient(item, client)) continue;
         for (const [key, code] of Object.entries(codes)) {
           if (!matches(item, code)) continue;
           found = true;
@@ -229,12 +260,18 @@
       for (const [time, pair] of pairs) {
         const value = pressureText(pair.systolic, pair.diastolic);
         if (value && (!pressure || time > pressure.time)) {
-          pressure = { item: pair.systolic, time, value };
+          pressure = { item: pair.systolic, pair, time, value };
         }
       }
       showResult("pressure", pressure?.value || missing, resultDate(pressure?.item));
       message.hidden = true;
       document.getElementById("results").hidden = false;
+      return {
+        height: [latest.height].filter(Boolean),
+        pressure: pressure?.pair ? Object.values(pressure.pair) : [pressure?.item].filter(Boolean),
+        hdl: [latest.hdl].filter(Boolean),
+        ldl: [latest.ldl].filter(Boolean)
+      };
     }
 
     // Round only the text on screen. The summary keeps the original FHIR numbers.
@@ -287,17 +324,33 @@
     const share = document.getElementById("share");
     let summary;
 
-    // Request the five original summary sections independently of the four recent results.
+    const choices = document.getElementById("choices");
+    const measurements = [
+      ["height", "Height"], ["pressure", "Blood pressure"],
+      ["hdl", "HDL cholesterol"], ["ldl", "LDL cholesterol"]
+    ];
+    const sections = [
+      ["problems", "Condition", codeLabel, "Medical conditions", "11450-4"],
+      ["allergies", "AllergyIntolerance", allergyLabel, "Allergies", "48765-2"],
+      ["medications", "MedicationRequest", medicationName, "Medications", "10160-0"],
+      ["immunizations", "Immunization", vaccineLabel, "Immunizations", "11369-6"],
+      ["results", "Observation", resultLine, "Other lab results", "30954-2"]
+    ];
+
+    function addOption(key, title) {
+      const label = document.createElement("label");
+      const input = document.createElement("input");
+      input.type = "checkbox";
+      input.value = key;
+      input.disabled = !summary[key].length;
+      label.append(input, title + (input.disabled ? " · Unavailable" : ""));
+      document.getElementById("options").append(label);
+    }
+
     async function loadSummary(client, patient) {
       const status = document.getElementById("summary-status");
       const data = { patient };
-      const sections = [
-        ["problems", "Condition", codeLabel],
-        ["allergies", "AllergyIntolerance", codeLabel],
-        ["medications", "MedicationRequest", medicationName],
-        ["immunizations", "Immunization", vaccineLabel],
-        ["results", "Observation", resultLine]
-      ];
+      let moreAllergies = false;
       // Read each patient-scoped Bundle.entry list and label failed sections separately.
       await Promise.all(sections.map(async function ([key, type, label]) {
         const id = key === "results" ? "general-results" : key;
@@ -308,8 +361,10 @@
           const items = [];
           for (const { resource } of bundle.entry || []) {
             if (resource?.resourceType !== type) continue;
-            const ref = (resource.patient || resource.subject)?.reference?.replace(/\/_history\/[^/]+$/, "");
-            if (ref === "Patient/" + patient.id || ref?.endsWith("/Patient/" + patient.id)) items.push(resource);
+            if (belongsToPatient(resource, client)) items.push(resource);
+          }
+          if (key === "allergies" && bundle.link?.some(link => link.relation === "next")) {
+            moreAllergies = true;
           }
           fillList(id, items, label);
           data[key] = items;
@@ -325,8 +380,44 @@
         return;
       }
       status.hidden = true;
-      summary = data;
-      share.disabled = false;
+      return { ...data, moreAllergies };
+    }
+
+    function isNka(item) {
+      return item.code?.coding?.some(c => c.system === "http://snomed.info/sct" && c.code === "716186003")
+        || /^(nka|no known allergies?)$/i.test(codeText(item.code).trim());
+    }
+
+    function allergyLabel(item) {
+      return isNka(item) ? "NKA — No known allergies" : codeLabel(item);
+    }
+
+    function otherLab(item) {
+      return item.category?.some(group => group.coding?.some(c => c.code === "laboratory"))
+        && !matches(item, Object.values(codes).flat())
+        && !["cancelled", "entered-in-error"].includes(item.status)
+        && (Number.isFinite(item.valueQuantity?.value) || item.valueCodeableConcept
+          || typeof item.valueBoolean === "boolean" || Number.isInteger(item.valueInteger));
+    }
+
+    function setupSharing(data, recent) {
+      summary = { ...data, ...recent, results: data.results.filter(otherLab) };
+      for (const [key, title] of measurements) {
+        summary[key] ||= [];
+        addOption(key, title);
+      }
+      // Never infer NKA from an empty list or let bulk selection assert it.
+      const allergies = data.allergies.filter(item => !isNka(item));
+      const nka = data.allergies.filter(item => isNka(item) &&
+        !item.verificationStatus?.coding?.some(c => ["refuted", "entered-in-error"].includes(c.code)) &&
+        !item.clinicalStatus?.coding?.some(c => ["inactive", "resolved"].includes(c.code)));
+      summary.allergies = allergies;
+      summary.nka = data.moreAllergies || allergies.length ? [] : nka;
+      for (const [key, , , title] of sections) {
+        addOption(key, title);
+        if (key === "allergies") addOption("nka", "NKA — No known allergies");
+      }
+      choices.disabled = false;
     }
 
     // Show the clinical code label for problems and allergies.
@@ -335,17 +426,46 @@
     // Show the vaccine name from Immunization.vaccineCode.
     function vaccineLabel(item) { return codeText(item.vaccineCode); }
 
-    // Only upload on request. Clear any previous link while creating the next one.
+    function selection() {
+      return new Set(Array.from(choices.querySelectorAll("input:checked"), input => input.value));
+    }
+
+    function clearLink() {
+      const box = document.getElementById("share-link");
+      box.hidden = true;
+      box.value = "";
+      const qr = document.getElementById("qr");
+      qr.style.display = "none";
+      qr.replaceChildren();
+      qr.removeAttribute("title");
+      document.getElementById("share-status").textContent = "";
+    }
+
+    function updateSelection() {
+      clearLink();
+      share.disabled = selection().size === 0;
+    }
+
+    choices.addEventListener("change", updateSelection);
+    choices.addEventListener("click", event => {
+      if (!event.target.matches("button")) return;
+      for (const input of choices.querySelectorAll("input:enabled")) {
+        input.checked = event.target.id === "select-all";
+      }
+      updateSelection();
+    });
+
     share.addEventListener("click", async function () {
-      share.disabled = true;
-      document.getElementById("share-link").hidden = true;
-      document.getElementById("qr").style.display = "none";
+      if (share.disabled || !summary) return;
+      share.disabled = choices.disabled = true;
+      clearLink();
       try {
-        await createHealthLink(summary);
+        await createHealthLink(ipsBundle(summary, selection()));
       } catch {
+        clearLink();
         document.getElementById("share-status").textContent = "Couldn’t create the health link. Please try again.";
       } finally {
-        share.disabled = false;
+        share.disabled = choices.disabled = false;
       }
     });
 
@@ -369,11 +489,11 @@
     // SMART Health Link: encrypt the IPS, host it on the public SHL demo API,
     // then put that short manifest URL in the link. Spec:
     // https://hl7.org/fhir/uv/smart-health-cards-and-links/links-specification.html
-    async function createHealthLink(data) {
+    async function createHealthLink(bundle) {
       var status = document.getElementById("share-status");
       status.textContent = "Encrypting the summary…";
       var jose = await import("https://cdn.jsdelivr.net/npm/jose@4.15.5/+esm");
-      var bundle = ipsBundle(data);
+
       var keyBytes = crypto.getRandomValues(new Uint8Array(32));
       var key = base64url(keyBytes);
       var token = await new jose.CompactEncrypt(new TextEncoder().encode(JSON.stringify(bundle)))
@@ -401,7 +521,7 @@
       var payload = {
         url: "https://api.vaxx.link/api/shl/" + shl.id,
         key: key,
-        label: "International Patient Summary"
+        label: bundle.entry[0].resource.title
       };
       var shlink = "shlink:/" + base64url(JSON.stringify(payload));
       var viewer = "https://viewer.tcpdev.org/shlink.html#" + shlink;
@@ -424,18 +544,91 @@
         height: 240,
         correctLevel: QRCode.CorrectLevel.L
       });
+      // QRCode.js copies the complete bearer link into a tooltip.
+      holder.removeAttribute("title");
     }
 
-    // Collect the patient and five lists into a FHIR document for sharing.
-    function ipsBundle(data) {
-      var patient = data.patient;
-      var entries = [entry(patient)];
-      var problems = data.problems.map(entry);
-      var allergies = data.allergies.map(entry);
-      var medications = data.medications.map(entry);
-      var immunizations = data.immunizations.map(entry);
-      var results = data.results.map(entry);
-      entries = entries.concat(problems, allergies, medications, immunizations, results);
+    // Rebuild resources from clinical fields only. Never copy source narratives,
+    // contained resources, extensions, identifiers, notes or linked records.
+    function concept(value) {
+      if (!value) return;
+      const coding = value.coding?.find(c => c.code);
+      if (!coding) return value.text ? { text: value.text } : undefined;
+      const { system, code, display } = coding;
+      return { coding: [{ system, code, display }] };
+    }
+
+    function quantity(source) {
+      if (!Number.isFinite(source?.value)) return;
+      const { value, comparator, unit, system, code } = source;
+      return { value, comparator, unit, system, code };
+    }
+
+    function clinicalResource(item, reference) {
+      const { resourceType, status } = item;
+      const resource = { resourceType };
+      const patientField = ["AllergyIntolerance", "Immunization"].includes(resourceType);
+      resource[patientField ? "patient" : "subject"] = { reference };
+      switch (resourceType) {
+        case "Condition":
+        case "AllergyIntolerance":
+          resource.code = concept(item.code);
+          resource.clinicalStatus = concept(item.clinicalStatus);
+          resource.verificationStatus = concept(item.verificationStatus);
+          break;
+        case "MedicationRequest":
+          resource.status = status;
+          resource.intent = item.intent;
+          resource.doNotPerform = item.doNotPerform;
+          resource.medicationCodeableConcept = concept(item.medicationCodeableConcept)
+            || { text: medicationName(item) };
+          break;
+        case "Immunization":
+          resource.status = status;
+          resource.vaccineCode = concept(item.vaccineCode);
+          resource.occurrenceDateTime = item.occurrenceDateTime;
+          if (!item.occurrenceDateTime) resource.occurrenceString = "Date unavailable";
+          break;
+        case "Observation":
+          resource.code = concept(item.code);
+          resource.status = status;
+          resource.effectiveDateTime = item.effectiveDateTime;
+          resource.issued = item.issued;
+          if (matches(item, codes.pressure)) {
+            resource.component = item.component
+              .filter(part => matches(part, [codes.systolic, codes.diastolic]))
+              .map(part => ({ code: concept(part.code), valueQuantity: quantity(part.valueQuantity) }));
+          } else {
+            resource.valueQuantity = quantity(item.valueQuantity);
+            resource.valueCodeableConcept = concept(item.valueCodeableConcept);
+            resource.valueInteger = item.valueInteger;
+            resource.valueBoolean = item.valueBoolean;
+          }
+          break;
+        default:
+          throw Error("Unsupported resource");
+      }
+      return resource;
+    }
+
+    function ipsBundle(data, selected) {
+      const patient = { resourceType: "Patient", birthDate: data.patient.birthDate };
+      const name = formatName(data.patient);
+      if (name !== missing) patient.name = [{ text: name }];
+      const entries = [entry(patient)];
+      const included = [];
+      function include(key, title, code) {
+        if (!selected.has(key) || !data[key].length) return;
+        const items = data[key].map(item => entry(clinicalResource(item, entries[0].fullUrl)));
+        entries.push(...items);
+        included.push(section(title, code, items));
+      }
+      for (const [key, title] of measurements) {
+        include(key, title, ["height", "pressure"].includes(key) ? "8716-3" : "30954-2");
+      }
+      for (const [key, , , title, code] of sections) include(key, title, code);
+      include("nka", "NKA — No known allergies", "48765-2");
+      if (!included.length) throw Error("Select a clinical section.");
 
       var composition = {
         resourceType: "Composition",
@@ -443,21 +636,16 @@
         type: loinc("60591-5", "Patient summary Document"),
         subject: { reference: "urn:uuid:" + patient.id },
         date: new Date().toISOString(),
-        title: "International Patient Summary",
+        title: "Selected patient summary",
         author: [{ display: "SMART Patient App" }],
-        section: [
-          section("Problems", "11450-4", problems),
-          section("Allergies and intolerances", "48765-2", allergies),
-          section("Medications", "10160-0", medications),
-          section("Immunizations", "11369-6", immunizations),
-          section("Results", "30954-2", results)
-        ]
+        section: included
       };
       entries.unshift(entry(composition));
 
       return {
         resourceType: "Bundle",
         type: "document",
+        identifier: { system: "urn:ietf:rfc:3986", value: "urn:uuid:" + crypto.randomUUID() },
         timestamp: new Date().toISOString(),
         entry: entries
       };
