@@ -3,16 +3,18 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Choose a patient | SMART Patient App</title>
+  <title>Choose a patient | My Health Passport</title>
   <script src="https://cdn.jsdelivr.net/npm/fhirclient@3.0.1/bundle/fhir-client.js"></script>
   <style>
     body { font-family: system-ui, sans-serif; margin: 2rem; max-width: 40rem; line-height: 1.4; }
     button { font: inherit; padding: 0.5rem 0.9rem; }
     .error { color: #8a1f1f; }
   </style>
+  <script src="../sandbox.js"></script>
+  <link rel="stylesheet" href="../passport.css">
 </head>
 <body>
-  <main>
+  <main class="wrap panel" style="margin-top: 8vh; max-width: 42rem"><strong>My Health Passport</strong>
     <h1>Choose a patient</h1>
     <p><strong>Synthetic demo only.</strong> Never use real patient data. This demo is not for clinical decisions.</p>
     <p>Search the SMART sandbox and pick one sample patient. This app then signs in as that person.</p>
@@ -22,6 +24,7 @@
     <p><a href="./">Back to the app</a></p>
   </main>
   <script>
+    checkLaunch();
     var pickerOrigin = "https://patient-browser.smarthealthit.org";
 
     document.getElementById("browse").addEventListener("click", choosePatient);

@@ -1,6 +1,17 @@
-# SMART Patient App
+# My Health Passport
+
+Your health, your choice, your control.
+
+Synthetic demonstration only. Never use real patient data or rely on this portal for clinical or emergency decisions.
 
 A patient-facing SMART on FHIR app for GitHub Pages. The patient signs in against the SMART Health IT R4 sandbox. The app builds an International Patient Summary from that record and can create a SMART Health Link for it.
+
+## Using the portal
+
+- The dashboard shows the latest available measurements. Trends plot up to 12 dated measurements in the same recorded unit, with a text list in UTC. A graph needs at least two different timestamps. Comparators and missing units are excluded. Blood pressure uses panel components or matching pairs taken at the same time.
+- The emergency card shows up to three loaded entries per category. The records section lists the loaded summary page, including historical medication requests. Missing information is never a negative clinical finding.
+- Choose categories in the privacy center. The preview and encrypted export use the same FHIR document. Print summary uses the selected information without uploading it or printing a QR code. Printed records contain identifiers and should be kept private. Clear all to reset the selection.
+- Only the light or dark theme preference is saved by the portal across visits. SMART session storage remains managed by the SMART client. The demo accepts only the SMART Health IT R4 sandbox issuer. Use exclusively synthetic patients within the sandbox.
 
 ## Files
 
@@ -8,6 +19,8 @@ A patient-facing SMART on FHIR app for GitHub Pages. The patient signs in agains
 | --- | --- |
 | `index.html` | App home and OAuth redirect target. Shows an International Patient Summary and can create a SMART Health Link. |
 | `launch.html` | Patient standalone launch. Calls `FHIR.oauth2.authorize()`. |
+| `passport.css`, `passport.js` | Responsive layout, theme, accessible trends, preview and print view. |
+| `sandbox.js` | Checks launch and restored session issuers. |
 | `health.html` | Static hosting smoke check. |
 | `.nojekyll` | Serves the files as-is on GitHub Pages. |
 | `README.md` | Publishing instructions and how to sign in. |

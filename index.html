@@ -4,91 +4,92 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
-  <title>My record | SMART Patient App</title>
+  <title>My Health Passport</title>
   <script src="https://cdn.jsdelivr.net/npm/fhirclient@3.0.1/bundle/fhir-client.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
-  <style>
-    body { margin: 0; background: #f3f7f8; color: #16334a; font: 1rem/1.55 system-ui, sans-serif; }
-    main { max-width: 46rem; margin: 5vh auto; padding: 0 1rem; overflow-wrap: anywhere; }
-    header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
-    h1 { font-size: clamp(1.65rem, 5vw, 2.2rem); letter-spacing: -.035em; }
-    h2 { font-size: 1.35rem; margin: 2rem 0 .75rem; }
-    a { color: #006961; text-underline-offset: .2em; display: inline-block; padding: .65rem 0; }
-    dl, #signed-out { background: white; border: 1px solid #d4e0e4; border-radius: 1rem; margin: 0; }
-    #identity, #signed-out { padding: 1.25rem; border-top: .3rem solid #087970; }
-    #identity { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: 1rem; }
-    #identity div:first-child { grid-column: 1 / -1; }
-    #identity dt, time { color: #506575; font-size: .95rem; }
-    dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
-    #name { font-size: 1.45rem; }
-    #gender { text-transform: capitalize; }
-    #results div { display: grid; grid-template-columns: 1fr 1fr; align-items: center; padding: 1.1rem 1.25rem; gap: .5rem; }
-    #results div + div { border-top: 1px solid #dce6ea; }
-    #results dd { text-align: right; font-size: 1.1rem; }
-    time { display: block; font-weight: 400; }
-    @media (max-width: 26rem) {
-      #results div { grid-template-columns: 1fr; gap: .15rem; }
-      #results dd { text-align: left; }
-    }
-    .panel { background: white; border: 1px solid #d4e0e4; border-radius: 1rem; padding: 1rem; }
-    .panel h3 { margin: 0 0 .5rem; font-size: 1.1rem; }
-    .panel + .panel { margin-top: .8rem; }
-    ul { padding-left: 1.3rem; margin: 0; }
-    li + li { margin-top: .35rem; }
-    .warning { background: #fff6df; color: #583a09; padding: .85rem 1rem; border-left: .28rem solid #ad6700; border-radius: .35rem; }
-    #choices { border: none; padding: 0; margin: 0; min-width: 0; }
-    #choices legend { font-weight: 600; padding: 0; }
-    #choices button { background: #edf6f5; color: #006961; padding: .5rem .85rem; margin: .75rem .4rem 0 0; }
-    #options label:has(input:disabled) { color: #526575; cursor: default; background: #f3f7f8; }
-    #options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: .5rem; margin-top: .8rem; }
-    #options label { display: flex; align-items: center; gap: .6rem; padding: .7rem; border: 1px solid #d4e0e4; border-radius: .5rem; cursor: pointer; }
-    #options label:has(:checked) { background: #ebfaf7; border-color: #087970; }
-    #options input { accent-color: #006961; width: 1.15rem; height: 1.15rem; }
-    button, textarea { font: inherit; }
-    button { background: #006961; color: white; padding: .75rem 1rem; border: none; border-radius: .5rem; cursor: pointer; }
-    button:disabled { background: #526575; cursor: default; }
-    textarea { width: 100%; box-sizing: border-box; min-height: 6rem; }
-    #qr { display: none; background: white; padding: 1rem; }
-    #qr img, #qr canvas { max-width: 100%; height: auto; margin: auto; }
-  </style>
+  <link rel="stylesheet" href="passport.css">
+  <script src="passport.js" defer></script>
+  <script src="sandbox.js"></script>
 </head>
-<body>
-  <main>
-    <header>
-      <h1>My health record</h1>
-      <a href="./" id="sign-out" hidden>Sign out</a>
-    </header>
-    <p class="warning"><strong>Synthetic demo only.</strong> Never use real patient data. This demo is not for clinical decisions.</p>
+<body id="top">
+  <header>
+    <div class="wrap bar">
+      <a class="brand" href="#top"><span data-icon="book"></span>My Health Passport</a>
+      <nav hidden>
+        <a href="#top">Overview</a><a href="#trends">Trends</a><a href="#records">Records</a><a href="#privacy">Privacy center</a>
+      </nav>
+      <div class="actions"><button id="theme" aria-label="Dark mode" title="Dark mode" aria-pressed="false" data-icon="moon"></button>
+      <a href="./" id="sign-out" hidden>Sign out</a></div>
+    </div>
+  </header>
+  <main class="wrap">
+    <p class="notice" data-icon="shield"><span><strong>Synthetic demo only.</strong> Never use real patient data. This demo is not for clinical decisions.</span></p>
     <p id="status" role="status">Loading your record…</p>
     <section id="signed-out" hidden>
-      <p>Sign in as the patient to see your record from the SMART sandbox.</p>
-      <a href="./launch.html">Sign in</a> · <a href="./health.html">Health check</a>
+      <div class="hero intro">
+        <div><small>My Health Passport</small>
+          <h1>Your health, your choice, your control.</h1>
+          <p>Explore a sample patient’s health history and choose which details to share through a SMART Health Link.</p>
+          <a class="button" href="./launch.html" data-icon="arrow">Sign in to the SMART sandbox</a>
+        </div>
+        <div class="pass" aria-hidden="true"><span data-icon="book"></span>Health Passport<div></div></div>
+      </div>
+      <div class="features">
+        <section class="panel"><h2 data-icon="pulse">Follow your trends</h2>Compare dated readings for height, blood pressure and cholesterol.</section>
+        <section class="panel"><h2 data-icon="folder">Find your records</h2>Review medications, allergies, conditions, vaccines and lab results.</section>
+        <section class="panel"><h2 data-icon="shield">Choose what to share</h2>Preview your selection before printing or creating an encrypted health link.</section>
+      </div>
     </section>
     <section id="record" hidden>
+      <div class="hero welcome">
+      <div><small>Your health, your choice, your control.</small>
+      <h1 id="welcome">Welcome</h1>
       <dl id="identity">
         <div><dt>Name</dt><dd id="name"></dd></div>
         <div><dt>Gender</dt><dd id="gender"></dd></div>
         <div><dt>Birth date</dt><dd id="birth-date"></dd></div>
         <div><dt>Age</dt><dd id="age"></dd></div>
       </dl>
-      <h2>Recent results</h2>
+      </div><a href="#privacy" class="button" data-icon="share">Share my record</a></div>
+      <h2>Vitals &amp; cholesterol</h2>
       <p id="message" role="status">Loading results…</p>
-      <dl id="results" hidden>
-        <div><dt>Height</dt><dd id="height"></dd></div>
-        <div><dt>Blood pressure</dt><dd id="pressure"></dd></div>
-        <div><dt>HDL</dt><dd id="hdl"></dd></div>
-        <div><dt>LDL</dt><dd id="ldl"></dd></div>
+      <dl id="results">
+        <div><dt data-icon="ruler">Height</dt><dd id="height">Unavailable</dd></div>
+        <div><dt data-icon="pulse">Blood pressure</dt><dd id="pressure">Unavailable</dd></div>
+        <div><dt data-icon="drop">HDL cholesterol</dt><dd id="hdl">Unavailable</dd></div>
+        <div><dt data-icon="drop">LDL cholesterol</dt><dd id="ldl">Unavailable</dd></div>
       </dl>
-      <h2>Patient summary</h2>
+      <div class="split">
+        <section class="panel" id="trends">
+          <div class="row"><h2 data-icon="chart">Health trends</h2>
+          <select id="metric" aria-label="Trend measurement">
+            <option value="pressure">Blood pressure</option><option value="height">Height</option>
+            <option value="hdl">HDL cholesterol</option><option value="ldl">LDL cholesterol</option>
+          </select></div>
+          <div id="graph" aria-live="polite">Loading measurements…</div>
+        </section>
+        <section class="panel" id="emergency">
+          <h2 data-icon="cross">Emergency information</h2>
+          <p>Demo only · Not for emergency care</p>
+          <dl><dt>Allergies</dt><dd id="urgent-allergy">Loading…</dd>
+          <dt>Medical conditions</dt><dd id="urgent-condition">Loading…</dd>
+          <dt>Medication records</dt><dd id="urgent-med">Loading…</dd></dl>
+          <a href="#records">View health records ↓</a>
+        </section>
+      </div>
+      <h2 id="records">Health records</h2>
+      <p class="muted">Summary sections show the first page of records. Medication requests may include past prescriptions.</p>
       <p id="summary-status" role="status">Loading your summary…</p>
       <div id="summary" hidden>
-        <section class="panel"><h3>Problems</h3><ul id="problems"></ul></section>
-        <section class="panel"><h3>Allergies</h3><ul id="allergies"></ul></section>
-        <section class="panel"><h3>Medications</h3><ul id="medications"></ul></section>
-        <section class="panel"><h3>Immunizations</h3><ul id="immunizations"></ul></section>
-        <section class="panel"><h3>Results</h3><ul id="general-results"></ul></section>
+        <section class="panel"><h3 data-icon="pill">Medications</h3><ul id="medications"></ul></section>
+        <section class="panel"><h3 data-icon="allergy">Allergies</h3><ul id="allergies"></ul></section>
+        <section class="panel"><h3 data-icon="pulse">Medical conditions</h3><ul id="problems"></ul></section>
+        <section class="panel"><h3 data-icon="vaccine">Immunizations</h3><ul id="immunizations"></ul></section>
+        <section class="panel"><h3 data-icon="lab">Laboratory results</h3><ul id="labs"></ul></section>
+        <section class="panel"><h3 data-icon="folder">Other observations</h3><ul id="general-results"></ul></section>
       </div>
-      <h2>SMART Health Link</h2>
+      <h2 id="privacy">Privacy center</h2>
+      <div class="split sharing">
       <div class="panel">
         <fieldset id="choices" disabled>
           <legend>Choose what to share</legend>
@@ -96,19 +97,26 @@
           <button id="clear-all" type="button">Clear all</button>
           <div id="options"></div>
         </fieldset>
-        <p>Choose at least one item. Your name and date of birth are included for identification. Measurements use your latest readings. Other lab results include structured lab values from your summary.</p>
+        <p>Choose at least one item. Your name and date of birth are included when available. The preview rounds displayed measurements. The link keeps the original precision. Measurements use your latest readings. Other lab results include structured lab values from your summary.</p>
+      </div>
+      <section class="panel" id="review">
+        <h3 data-icon="shield">Health summary preview</h3>
+        <div id="preview" aria-live="polite">Choose information to preview your summary.</div>
         <aside class="warning" id="sharing-warning">
           <strong>Share synthetic data only.</strong> The public demo server stores an encrypted copy.
           Anyone with the link or QR code can read and forward the shared record.
           Clearing the code, changing your choices or signing out won’t revoke earlier links.
         </aside>
-        <button id="share" style="margin-top: 1rem" aria-describedby="sharing-warning" type="button" disabled>Create health link</button>
+        <button id="share" style="margin-top: 1rem" aria-describedby="sharing-warning" type="button" disabled>Create SMART Health Link</button>
+        <button id="print" disabled data-icon="print">Print summary</button>
         <p id="share-status" role="status"></p>
         <textarea id="share-link" aria-label="SMART Health Link" hidden readonly></textarea>
         <div id="qr" role="img" aria-label="QR code for the SMART Health Link"></div>
+      </section>
       </div>
     </section>
   </main>
+  <footer class="wrap"><strong>My Health Passport</strong><span>SMART on FHIR · Synthetic demonstration</span><a href="#top">Back to top ↑</a></footer>
   <script>
     const missing = "Not recorded";
     const codes = {
@@ -131,6 +139,8 @@
       let client, summaryLoad, recent;
       try {
         client = await FHIR.oauth2.ready();
+        // Only the SMART Health IT sandbox is supported by this demonstration.
+        if (!sandboxIssuer(client.state?.serverUrl)) throw Error();
         signOut.hidden = false;
         const patient = await client.patient.read();
         if (!client.patient.id || patient.id !== client.patient.id) throw Error();
@@ -152,7 +162,10 @@
         message.textContent = "We couldn’t load your recent results. Please try again later.";
       }
       const data = await summaryLoad;
+      renderTrends();
+      emergencyInfo();
       if (data) setupSharing(data, recent || {});
+      else document.getElementById("preview").textContent = "Sharing is unavailable until all summary sections load. Reload to try again.";
     }
 
     // Read Patient.name, gender and birthDate into the four identity fields.
@@ -162,6 +175,9 @@
       document.getElementById("birth-date").textContent = patient.birthDate || missing;
       document.getElementById("age").textContent = formatAge(patient.birthDate);
       document.getElementById("record").hidden = false;
+      document.querySelector("nav").hidden = false;
+      const name = formatName(patient);
+      document.getElementById("welcome").textContent = name === missing ? "Welcome" : "Welcome, " + name;
     }
 
     // Prefer an official Patient.name, using text or whatever name parts exist.
@@ -235,6 +251,7 @@
           const time = timestamp(item);
           if (key === "pressure") {
             const value = panelText(item);
+            if (value) recordPressure(time, item.component);
             if (value && (!pressure || time >= pressure.time)) pressure = { item, time, value };
           } else if (Number.isFinite(item.valueQuantity?.value)) {
             if (key === "systolic" || key === "diastolic") {
@@ -242,8 +259,9 @@
               if (!Number.isFinite(time)) continue;
               if (!pairs.has(time)) pairs.set(time, {});
               pairs.get(time)[key] = item;
-            } else if (!latest[key] || time > timestamp(latest[key])) {
-              latest[key] = item;
+            } else {
+              addReading(key, time, [item.valueQuantity]);
+              if (!latest[key] || time > timestamp(latest[key])) latest[key] = item;
             }
           }
         }
@@ -259,6 +277,7 @@
       // Prefer a panel on ties, but allow a newer complete standalone reading.
       for (const [time, pair] of pairs) {
         const value = pressureText(pair.systolic, pair.diastolic);
+        if (value) recordPressure(time, Object.values(pair));
         if (value && (!pressure || time > pressure.time)) {
           pressure = { item: pair.systolic, pair, time, value };
         }
@@ -318,6 +337,8 @@
         time.dateTime = date;
         time.textContent = date.split("T")[0];
         row.append(time);
+      } else if (value !== missing) {
+        row.append(element("time", "Date unavailable"));
       }
     }
 
@@ -367,12 +388,16 @@
               || bundle.total > items.length;
             items = resolveAllergies(items, incomplete);
           }
-          fillList(id, items, label);
+          if (key === "results") {
+            fillList("labs", items.filter(isLab), resultLine);
+            fillList(id, items.filter(item => !isLab(item)), label);
+          } else fillList(id, items, label);
           data[key] = items;
         } catch {
           const error = document.createElement("li");
           error.textContent = key === "allergies" ? unknownAllergies : "Couldn’t load this section.";
           document.getElementById(id).replaceChildren(error);
+          if (key === "results") document.getElementById("labs").replaceChildren(error.cloneNode(true));
         }
       }));
       document.getElementById("summary").hidden = false;
@@ -423,8 +448,12 @@
       return isNka(item) ? nkaLabel : codeLabel(item);
     }
 
+    function isLab(item) {
+      return item.category?.some(group => group.coding?.some(c => c.code === "laboratory"));
+    }
+
     function otherLab(item) {
-      return item.category?.some(group => group.coding?.some(c => c.code === "laboratory"))
+      return isLab(item)
         && !matches(item, Object.values(codes).flat())
         && !["cancelled", "entered-in-error"].includes(item.status)
         && (Number.isFinite(item.valueQuantity?.value) || item.valueCodeableConcept
@@ -469,7 +498,10 @@
 
     function updateSelection() {
       clearLink();
-      share.disabled = selection().size === 0;
+      const selected = selection();
+      share.disabled = document.getElementById("print").disabled = !selected.size;
+      previewBundle = selected.size ? ipsBundle(summary, selected) : null;
+      renderPreview(previewBundle);
     }
 
     choices.addEventListener("change", updateSelection);
@@ -482,11 +514,11 @@
     });
 
     share.addEventListener("click", async function () {
-      if (share.disabled || !summary) return;
+      if (share.disabled || !summary || !previewBundle) return;
       share.disabled = choices.disabled = true;
       clearLink();
       try {
-        await createHealthLink(ipsBundle(summary, selection()));
+        await createHealthLink(previewBundle);
       } catch {
         clearLink();
         document.getElementById("share-status").textContent = "Couldn’t create the health link. Please try again.";
@@ -501,18 +533,26 @@
       list.textContent = "";
       if (!items.length) {
         var empty = document.createElement("li");
-        empty.textContent = id === "allergies" ? unknownAllergies : "None recorded";
+        empty.textContent = id === "allergies" ? unknownAllergies : "No records available";
         list.appendChild(empty);
         return;
       }
       items.forEach(function (item) {
         var li = document.createElement("li");
-        li.textContent = label(item) || "Unnamed";
+        li.textContent = label(item) || "Name unavailable";
+        const date = item.occurrenceDateTime || item.authoredOn || item.onsetDateTime || resultDate(item);
+        const status = [item.doNotPerform && "Do not perform", item.status, codeText(item.clinicalStatus), codeText(item.verificationStatus)];
+        const details = [...status, date?.split("T")[0]].filter(Boolean);
+        if (details.length) {
+          const meta = element("div", details.join(" · "));
+          meta.className = "muted";
+          li.append(meta);
+        }
         list.appendChild(li);
       });
     }
 
-    // SMART Health Link: encrypt the IPS, host it on the public SHL demo API,
+    // SMART Health Link: encrypt the previewed partial summary, host it on the public SHL demo API,
     // then put that short manifest URL in the link. Spec:
     // https://hl7.org/fhir/uv/smart-health-cards-and-links/links-specification.html
     async function createHealthLink(bundle) {
@@ -663,7 +703,7 @@
         subject: { reference: "urn:uuid:" + patient.id },
         date: new Date().toISOString(),
         title: "Selected patient summary",
-        author: [{ display: "SMART Patient App" }],
+        author: [{ display: "My Health Passport" }],
         section: included
       };
       entries.unshift(entry(composition));
@@ -711,7 +751,7 @@
     function medicationName(resource) {
       return codeText(resource.medicationCodeableConcept)
         || (resource.medicationReference && resource.medicationReference.display)
-        || "Medication";
+        || "Medication name unavailable";
     }
 
     // Show a general Observation name and quantity or text.
@@ -724,8 +764,10 @@
       if (Number.isFinite(resource.valueQuantity?.value)) {
         return name + ": " + quantityText(resource.valueQuantity);
       }
+      if (resource.valueCodeableConcept) return name + ": " + (codeText(resource.valueCodeableConcept) || missing);
+      if (resource.valueInteger != null || resource.valueBoolean != null) return name + ": " + (resource.valueInteger ?? resource.valueBoolean);
       if (resource.valueString) return name + ": " + resource.valueString;
-      return name;
+      return name + " · Value unavailable";
     }
 
     // Encode the key and link payload for use in a URL.
@@ -736,7 +778,7 @@
       return btoa(binary).replace(/=+$/g, "").replace(/\+/g, "-").replace(/\//g, "_");
     }
 
-    loadRecord();
+    document.addEventListener("DOMContentLoaded", loadRecord);
   </script>
 </body>
 </html>
