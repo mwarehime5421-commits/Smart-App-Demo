@@ -693,7 +693,7 @@
         include(key, title, ["height", "pressure"].includes(key) ? "8716-3" : "30954-2");
       }
       for (const [key, , , title, code] of sections) include(key, title, code);
-      include("nka", nkaLabel, "48765-2");
+      include("nka", "Allergies", "48765-2");
       if (!included.length) throw Error("Select a clinical section.");
 
       var composition = {

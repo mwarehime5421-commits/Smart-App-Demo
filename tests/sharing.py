@@ -94,7 +94,10 @@ def verify(expected):
     if '716186003' in expected:
         assert resources[-1]['resourceType'] == 'AllergyIntolerance'
         assert resources[-1]['code']['coding'][0]['system'] == 'http://snomed.info/sct'
-        assert composition['section'][-1]['title'] == 'NKA (No Known Allergies)'
+        assert composition['section'][-1]['title'] == 'Allergies'
+        assert page.locator('#preview h4').last.inner_text() == 'Allergies'
+        assert page.locator('#preview h4 + ul').last.inner_text() == 'NKA (No Known Allergies)'
+        assert page.inner_text('#preview').count('NKA') == 1
     else:
         assert b'716186003' not in plain and b'NKA' not in plain
     assert composition['subject']['reference'] == entries[1]['fullUrl']
