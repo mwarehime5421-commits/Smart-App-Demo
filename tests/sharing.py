@@ -18,8 +18,9 @@ const secret = {text:{div:'PRIVATE'}, note:[{text:'PRIVATE'}],
   subject:{reference:'Patient/PRIVATE',display:'PRIVATE'}, id:'PRIVATE'};
 const concept = code => ({coding:[{code,extension:[{valueString:'PRIVATE'}]}]});
 function obs(code,value) {
+  const unit = code==='8302-2'?'cm':['8480-6','8462-4'].includes(code)?'mmHg':'mg/dL';
   return {...secret,resourceType:'Observation',status:'final',code:concept(code),
-    category:[concept('laboratory')],valueQuantity:{value,unit:'mg',extension:secret.extension}};
+    category:[concept('laboratory')],valueQuantity:{value,unit,extension:secret.extension}};
 }
 const panel = obs('85354-9');
 delete panel.valueQuantity;
@@ -37,6 +38,12 @@ const allergyCases = {
   contradictory: [{code:{text:'NKA',coding:[{system:'http://snomed.info/sct',code:'91935009'}]}}],
   missing: [{}], other: [{...nka,patient:{reference:'Patient/other'}}]
 };
+if (location.hash==='#history') {
+  const old = obs('8302-2',165);
+  old.effectiveDateTime='2021-01-01';
+  recent[0].effectiveDateTime='2024-01-01';
+  recent.push(old);
+}
 const records={
   Observation:[...recent,obs('2345-7',100),
     obs('14646-4',999),obs('22748-8',999),
@@ -50,7 +57,7 @@ const records={
   Immunization:[{status:'completed',vaccineCode:concept('vaccine')}]
 };
 window.FHIR={oauth2:{ready:async()=>({
-  state:{serverUrl:'https://synthetic.test'},
+  state:{serverUrl:'https://launch.smarthealthit.org/v/r4/sim/demo/fhir'},
   patient:{id:'PRIVATE',read:async()=>({...secret,name:[{text:'Demo'}],birthDate:'2000-01-01'})},
   request:async(url,opt)=>{
     if(opt) return recent;
@@ -87,7 +94,10 @@ def verify(expected):
     if '716186003' in expected:
         assert resources[-1]['resourceType'] == 'AllergyIntolerance'
         assert resources[-1]['code']['coding'][0]['system'] == 'http://snomed.info/sct'
-        assert composition['section'][-1]['title'] == 'NKA (No Known Allergies)'
+        assert composition['section'][-1]['title'] == 'Allergies'
+        assert page.locator('#preview h4').last.inner_text() == 'Allergies'
+        assert page.locator('#preview h4 + ul').last.inner_text() == 'NKA (No Known Allergies)'
+        assert page.inner_text('#preview').count('NKA') == 1
     else:
         assert b'716186003' not in plain and b'NKA' not in plain
     assert composition['subject']['reference'] == entries[1]['fullUrl']
@@ -112,6 +122,8 @@ with sync_playwright() as pw:
     page.on('pageerror', lambda error: print(error))
     def route(request):
         url = request.request.url
+        if url in ['https://example.test/'+file for file in ('passport.js','passport.css','sandbox.js')]:
+            return request.fulfill(path=app.parent / url.split('/')[-1])
         if url == 'https://example.test/':
             return request.fulfill(path=app)
         if 'qrcode.min.js' in url or 'jose@' in url:
@@ -127,7 +139,7 @@ with sync_playwright() as pw:
     assert warning.is_visible()
     for phrase in ('synthetic data only', 'Anyone with the link or QR code', 'won’t revoke earlier links'):
         assert phrase in warning.inner_text()
-    assert page.is_disabled('#share') and not page.locator('[value=nka]').count()
+    assert page.is_disabled('#share') and not page.locator('input[value=nka]').count()
     assert page.evaluate('document.body.scrollWidth<=innerWidth')
     expected=['8302-2','85354-9','2085-9','13457-7','condition','allergen','medicine','vaccine','2345-7']
     for i, code in enumerate(expected):
@@ -138,7 +150,7 @@ with sync_playwright() as pw:
     page.click('#select-all')
     page.click('#share')
     page.wait_for_selector('#qr img', state='attached')
-    page.uncheck('[value=height]')
+    page.uncheck('input[value=height]')
     assert not page.locator('#qr *').count() and not page.input_value('#share-link')
     def load_case(case):
         page.evaluate('name => location.hash = name', case)
@@ -148,21 +160,21 @@ with sync_playwright() as pw:
 
     for case in ('empty', 'missing', 'paged', 'inactive', 'refuted', 'other', 'contradictory', 'wrongLabel', 'mixedStatus'):
         assert load_case(case) == 'Allergy status unknown'
-        assert not page.locator('[value=nka]').count()
-        assert page.is_disabled('[value=allergies]')
+        assert not page.locator('input[value=nka]').count()
+        assert page.is_disabled('input[value=allergies]')
     assert load_case('conflict') == 'allergen'
-    assert not page.locator('[value=nka]').count()
-    page.check('[value=allergies]')
+    assert not page.locator('input[value=nka]').count()
+    page.check('input[value=allergies]')
     verify(['allergen'])
     assert load_case('text') == 'NKA (No Known Allergies)'
-    page.check('[value=nka]')
-    page.check('[value=height]')
+    page.check('input[value=nka]')
+    page.check('input[value=height]')
     verify(['8302-2','716186003'])
     assert load_case('nka') == 'NKA (No Known Allergies)'
-    assert not page.is_checked('[value=nka]')
-    page.check('[value=height]')
+    assert not page.is_checked('input[value=nka]')
+    page.check('input[value=height]')
     verify(['8302-2'])
-    page.check('[value=nka]')
+    page.check('input[value=nka]')
     page.evaluate('window.failUpload=true')
     page.click('#share')
     page.wait_for_function("document.querySelector('#share-status').textContent.includes('try again')")
@@ -170,4 +182,33 @@ with sync_playwright() as pw:
     assert not page.locator('#qr *').count()
     page.evaluate('window.failUpload=false')
     verify(['716186003'])
-    print('Passed synthetic sharing checks')
+    assert page.inner_text('#urgent-allergy') == 'NKA (No Known Allergies)'
+    load_case('history')
+    assert 'Demo' in page.inner_text('#welcome')
+    assert 'Trend unavailable' in page.inner_text('#graph')
+    page.select_option('#metric','height')
+    assert page.locator('#graph circle').count() == 2
+    assert '170' in page.inner_text('#height')
+    assert page.evaluate("!sandboxIssuer('https://other.test/fhir')")
+    before = page.get_attribute('#theme','aria-pressed')
+    page.click('#theme')
+    assert page.get_attribute('#theme','aria-pressed') != before
+    page.click('#theme')
+    page.check('input[value=height]')
+    assert '170' in page.inner_text('#preview') and 'medicine' not in page.inner_text('#preview')
+    assert page.is_enabled('#print')
+    page.evaluate('window.print=()=>window.printed=true')
+    page.click('#print')
+    assert page.evaluate('window.printed')
+    assert not page.input_value('#share-link')
+    page.emulate_media(media='print')
+    assert page.is_visible('#preview') and not page.is_visible('#summary')
+    assert not page.is_visible('#share') and not page.is_visible('#qr')
+    page.emulate_media(media='screen')
+    page.click('#clear-all')
+    assert page.is_disabled('#print') and '170' not in page.inner_text('#preview')
+    page.click('nav a[href="#records"]')
+    assert page.url.endswith('#records')
+    page.set_viewport_size({'width':1280,'height':900})
+    assert page.evaluate('document.body.scrollWidth<=innerWidth')
+    print('Passed synthetic portal and sharing checks')

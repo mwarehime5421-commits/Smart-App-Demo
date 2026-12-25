@@ -3,22 +3,24 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Sign in | SMART Patient App</title>
+  <title>Sign in | My Health Passport</title>
   <script src="https://cdn.jsdelivr.net/npm/fhirclient@3.0.1/bundle/fhir-client.js"></script>
+  <script src="sandbox.js"></script>
+  <link rel="stylesheet" href="passport.css">
 </head>
 <body>
-  <main>
+  <main class="wrap panel" style="margin-top: 8vh; max-width: 42rem"><strong>My Health Passport</strong>
     <h1>Starting patient sign-in…</h1>
     <p><strong>Synthetic demo only.</strong> Never use real patient data. This demo is not for clinical decisions.</p>
     <p>You are leaving this page for the SMART sandbox. Sign in there as the patient, then the sandbox sends you back here.</p>
     <p id="error"></p>
   </main>
   <script>
+    checkLaunch();
     // Patient standalone against the SMART Health IT R4 sandbox.
     // The sandbox reads the "/sim/..." segment and shows a patient login
     // because the launch type is patient-standalone (the 3 below).
-    // A different iss on the query string wins, so the SMART Launcher can
-    // still start this same page.
+    // SMART Launcher can also supply a sandbox issuer.
     var launchOptions = [
       3, "", "", "AUTO",
       0, 0, 0,
